@@ -5,10 +5,11 @@ import { ubaciPrimjerPodatke } from "../data/seed";
 import { podsjetnici } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { Sidebar } from "./Sidebar";
+import { ToastProvider } from "./Toast";
 
 export function Shell() {
   const [spremno, setSpremno] = useState(!import.meta.env.DEV);
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   // U razvoju: prazna baza dobije primjer-podatke iz prototipa.
   useEffect(() => {
@@ -23,14 +24,16 @@ export function Shell() {
   const trebaNazvati = pozivi.filter((p) => p.grupa !== "kasnije" && !p.nazvanDanas).length;
 
   return (
-    <div style={{ height: "100%", display: "flex" }}>
-      <Sidebar trebaNazvati={trebaNazvati} lozinkaUkljucena={false} onZakljucaj={() => {}} />
-      <main
-        key={pathname}
-        style={{ flex: 1, minWidth: 0, overflow: "auto", padding: "30px 40px 44px", background: "var(--bg)" }}
-      >
-        {spremno && <Outlet />}
-      </main>
-    </div>
+    <ToastProvider>
+      <div style={{ height: "100%", display: "flex" }}>
+        <Sidebar trebaNazvati={trebaNazvati} lozinkaUkljucena={false} onZakljucaj={() => {}} />
+        <main
+          key={pathname + search}
+          style={{ flex: 1, minWidth: 0, overflow: "auto", padding: "30px 40px 44px", background: "var(--bg)" }}
+        >
+          {spremno && <Outlet />}
+        </main>
+      </div>
+    </ToastProvider>
   );
 }

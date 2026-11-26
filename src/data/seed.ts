@@ -41,28 +41,29 @@ const V: Red[] = [
   [17, 8, "K38-T-120", "VW Transporter T6 2.0 TDI", 2018, "WV1ZZZ7HZJH112233", "2.0 TDI · 110 kW · dizel", 276500, 40000],
 ];
 
-// id, šifra, naziv, vrsta, jm, cijena, interval_mj, interval_km, razlog, česta
+// id, šifra, naziv, vrsta, jm, cijena, interval_mj, interval_km, razlog,
+// česta (redoslijed brze pilule, 0 = nije), kratki naziv pilule, zadana količina
 const S: Red[] = [
-  [1, "001", "Zamjena motornog ulja i filtera", "rad", "usl.", 25, 12, 10000, "Ulje + filteri", 1],
-  [2, "002", "Zamjena filtera zraka i kabine", "rad", "usl.", 10, null, null, null, 0],
-  [3, "003", "Zamjena kočionih pločica (osovina)", "rad", "usl.", 30, null, null, null, 1],
-  [4, "004", "Zamjena zupčastog remena", "rad", "usl.", 150, 60, 90000, "Zupčasti remen", 0],
-  [5, "005", "Kompjuterska dijagnostika", "rad", "usl.", 30, null, null, null, 1],
-  [6, "006", "Montaža i balansiranje guma (4 kom)", "rad", "usl.", 60, 6, null, "Zamjena guma", 0],
-  [7, "007", "Punjenje klime", "rad", "usl.", 70, 24, null, "Servis klime", 0],
-  [8, "008", "Radni sat mehaničara", "rad", "h", 35, null, null, null, 1],
-  [9, "101", "Motorno ulje 5W-30", "dio", "l", 14, null, null, null, 1],
-  [10, "102", "Motorno ulje 10W-40", "dio", "l", 9.5, null, null, null, 0],
-  [11, "103", "Filter ulja", "dio", "kom", 18, null, null, null, 1],
-  [12, "104", "Filter zraka", "dio", "kom", 24, null, null, null, 1],
-  [13, "105", "Filter kabine (polen)", "dio", "kom", 22, null, null, null, 1],
-  [14, "106", "Filter goriva", "dio", "kom", 35, null, null, null, 0],
-  [15, "107", "Kočione pločice prednje (set)", "dio", "set", 65, null, null, null, 1],
-  [16, "108", "Kočiona tečnost DOT4", "dio", "l", 12, 24, null, "Kočiona tečnost", 1],
-  [17, "109", "Antifriz G12", "dio", "l", 8, null, null, null, 0],
-  [18, "110", "Brtva čepa kartera", "dio", "kom", 2, null, null, null, 0],
-  [19, "111", "Metlice brisača (par)", "dio", "par", 28, null, null, null, 0],
-  [20, "112", "Kočioni diskovi prednji (par)", "dio", "par", 110, null, null, null, 0],
+  [1, "001", "Zamjena motornog ulja i filtera", "rad", "usl.", 25, 12, 10000, "Ulje + filteri", 1, "Zamjena ulja", 1],
+  [2, "002", "Zamjena filtera zraka i kabine", "rad", "usl.", 10, null, null, null, 0, null, 1],
+  [3, "003", "Zamjena kočionih pločica (osovina)", "rad", "usl.", 30, null, null, null, 7, "Rad na kočnicama", 1],
+  [4, "004", "Zamjena zupčastog remena", "rad", "usl.", 150, 60, 90000, "Zupčasti remen", 0, null, 1],
+  [5, "005", "Kompjuterska dijagnostika", "rad", "usl.", 30, null, null, null, 9, "Dijagnostika", 1],
+  [6, "006", "Montaža i balansiranje guma (4 kom)", "rad", "usl.", 60, 6, null, "Zamjena guma", 0, null, 1],
+  [7, "007", "Punjenje klime", "rad", "usl.", 70, 24, null, "Servis klime", 0, null, 1],
+  [8, "008", "Radni sat mehaničara", "rad", "h", 35, null, null, null, 10, "Radni sat", 1],
+  [9, "101", "Motorno ulje 5W-30", "dio", "l", 14, null, null, null, 2, "Ulje 5W-30", 4.5],
+  [10, "102", "Motorno ulje 10W-40", "dio", "l", 9.5, null, null, null, 0, null, 4],
+  [11, "103", "Filter ulja", "dio", "kom", 18, null, null, null, 3, "Filter ulja", 1],
+  [12, "104", "Filter zraka", "dio", "kom", 24, null, null, null, 4, "Filter zraka", 1],
+  [13, "105", "Filter kabine (polen)", "dio", "kom", 22, null, null, null, 5, "Filter kabine", 1],
+  [14, "106", "Filter goriva", "dio", "kom", 35, null, null, null, 0, null, 1],
+  [15, "107", "Kočione pločice prednje (set)", "dio", "set", 65, null, null, null, 6, "Pločice prednje", 1],
+  [16, "108", "Kočiona tečnost DOT4", "dio", "l", 12, 24, null, "Kočiona tečnost", 8, "Kočiona tečnost", 1],
+  [17, "109", "Antifriz G12", "dio", "l", 8, null, null, null, 0, null, 1],
+  [18, "110", "Brtva čepa kartera", "dio", "kom", 2, null, null, null, 0, null, 1],
+  [19, "111", "Metlice brisača (par)", "dio", "par", 28, null, null, null, 0, null, 1],
+  [20, "112", "Kočioni diskovi prednji (par)", "dio", "par", 110, null, null, null, 0, null, 1],
 ];
 
 // datum, vozilo, opis, km, iznos, faktura "NNN/GGGG" | null
@@ -170,7 +171,7 @@ async function ubaci(): Promise<boolean> {
   const q: string[] = ["BEGIN;"];
   q.push(`INSERT INTO klijent (id, ime, telefon, adresa, napomena, klijent_od) VALUES ${K.map(values).join(",\n")};`);
   q.push(`INSERT INTO vozilo (id, klijent_id, registracija, model, godiste, sasija, motor, km, prosjek_km_god) VALUES ${V.map(values).join(",\n")};`);
-  q.push(`INSERT INTO stavka (id, sifra, naziv, vrsta, jm, cijena, interval_mj, interval_km, razlog, cesta) VALUES ${S.map(values).join(",\n")};`);
+  q.push(`INSERT INTO stavka (id, sifra, naziv, vrsta, jm, cijena, interval_mj, interval_km, razlog, cesta, kratko, zadana_kolicina) VALUES ${S.map(values).join(",\n")};`);
 
   SERV.forEach(([datum, vozilo, opis, km, iznos, fak], i) => {
     const id = i + 1;

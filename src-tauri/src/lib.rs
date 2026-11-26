@@ -99,22 +99,43 @@ CREATE TABLE podsjetnik (
 CREATE INDEX podsjetnik_vozilo ON podsjetnik(vozilo_id);
 "#;
 
+/// Šifarnik: kratki naziv za brze pilule u Novom servisu („+ Zamjena ulja“) i
+/// zadana količina (npr. ulje 4,5 l). `cesta` > 0 je redoslijed pilule.
+const SHEMA_V2: &str = r#"
+ALTER TABLE stavka ADD COLUMN kratko TEXT;
+ALTER TABLE stavka ADD COLUMN zadana_kolicina REAL NOT NULL DEFAULT 1;
+"#;
+
+mod komande;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let migracije = vec![Migration {
-        version: 1,
-        description: "pocetna_shema",
-        sql: SHEMA_V1,
-        kind: MigrationKind::Up,
-    }];
+    let migracije = vec![
+        Migration {
+            version: 1,
+            description: "pocetna_shema",
+            sql: SHEMA_V1,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 2,
+            description: "stavka_kratko_kolicina",
+            sql: SHEMA_V2,
+            kind: MigrationKind::Up,
+        },
+    ];
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_sql::Builder::default()
-                .add_migrations("sqlite:knjiga.db", migracije)
+                .add_migrations(komande::DB_URL, migracije)
                 .build(),
         )
+        .invoke_handler(tauri::generate_handler![
+            komande::dodaj_klijenta,
+            komande::sacuvaj_servis
+        ])
         .run(tauri::generate_context!())
         .expect("greška pri pokretanju aplikacije");
 }

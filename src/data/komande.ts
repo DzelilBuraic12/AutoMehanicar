@@ -1,0 +1,33 @@
+// Pozivi Rust komandi (src-tauri/src/komande.rs) — izmjene više tabela u jednoj transakciji.
+import { invoke } from "@tauri-apps/api/core";
+
+export type NacinPlacanja = "gotovina" | "ziralno" | "djelimicno" | "kasnije";
+
+export type NoviKlijent = {
+  ime: string;
+  telefon: string;
+  adresa: string;
+  vozilo: { registracija: string; model: string; godiste: number | null; sasija: string } | null;
+};
+
+export const dodajKlijenta = (k: NoviKlijent) =>
+  invoke<{ klijent_id: number; vozilo_id: number | null }>("dodaj_klijenta", { k });
+
+export type NoviServis = {
+  vozilo_id: number;
+  datum: string;
+  km: number | null;
+  opis: string;
+  nacin: NacinPlacanja;
+  placeno_sada: number;
+  stavke: { stavka_id: number | null; opis: string; vrsta: "rad" | "dio"; kolicina: number; jm: string; cijena: number }[];
+  podsjetnici: { razlog: string; rok_datum: string | null; rok_km: number | null }[];
+  razlozi: string[];
+  napravi_fakturu: boolean;
+};
+
+export const sacuvajServis = (s: NoviServis) =>
+  invoke<{ servis_id: number; faktura_id: number | null; broj_fakture: string | null; ostaje_dug: boolean }>(
+    "sacuvaj_servis",
+    { s },
+  );

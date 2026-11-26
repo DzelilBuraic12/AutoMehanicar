@@ -11,6 +11,7 @@ import {
   zadnjiServisi,
   type Poziv,
   type RezultatPoziva,
+  type StanjePoziva,
 } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtDatum, fmtDugiDatum, fmtKM, fmtKm, fmtMjesec } from "../lib/format";
@@ -19,7 +20,8 @@ import s from "./Pregled.module.css";
 const CRVENO = "var(--crveno)";
 const ZELENO = "var(--zeleno)";
 
-function labelaRezultata(r: RezultatPoziva): string {
+function labelaRezultata(r: StanjePoziva): string {
+  if (r === "uradjeno") return "Urađeno danas";
   if (r === "mjesec") {
     const d = new Date();
     d.setDate(d.getDate() + 30);
@@ -205,7 +207,9 @@ function RedPoziva({ p }: { p: Poziv }) {
                 <Ikona ime="check" velicina={15} />
                 {labelaRezultata(p.rezultat)}
               </span>
-              <button className={s.ponisti} onClick={() => upisi(null)}>Poništi</button>
+              {p.rezultat !== "uradjeno" && (
+                <button className={s.ponisti} onClick={() => upisi(null)}>Poništi</button>
+              )}
             </div>
           ) : (
             <button

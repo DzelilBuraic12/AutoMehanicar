@@ -17,6 +17,24 @@ export function fmtDatum(d: string | Date): string {
   return `${dd}.${mm}.${dt.getFullYear()}`;
 }
 
+/**
+ * Broj koji je korisnik upisao → number. Prihvata „1.234,56“, „4,5“ i „4.5“.
+ * Ako ima zarez, tačke su hiljade; ako nema, jedna tačka sa 1–2 cifre iza je decimalna.
+ */
+export function parseBroj(s: string): number {
+  let t = s.trim().replace(/\s/g, "");
+  if (!t) return 0;
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (!/^\d*\.\d{1,2}$/.test(t)) t = t.replace(/\./g, "");
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Broj za polje za unos: 4.5 → "4,5", 14 → "14,00" (sa decimale=2) */
+export function zaPolje(n: number, decimale?: number): string {
+  return decimale === undefined ? String(n).replace(".", ",") : n.toFixed(decimale).replace(".", ",");
+}
+
 const DANI = ["Nedjelja", "Ponedjeljak", "Utorak", "Srijeda", "Četvrtak", "Petak", "Subota"];
 const MJESECI = ["januar", "februar", "mart", "april", "maj", "juni", "juli", "august", "septembar", "oktobar", "novembar", "decembar"];
 
@@ -35,4 +53,11 @@ export function isoDatum(dt: Date = new Date()): string {
   const mm = String(dt.getMonth() + 1).padStart(2, "0");
   const dd = String(dt.getDate()).padStart(2, "0");
   return `${dt.getFullYear()}-${mm}-${dd}`;
+}
+
+/** "2026-11-26" + 12 mjeseci → "2027-11-26" */
+export function dodajMjesece(iso: string, mjeseci: number): string {
+  const d = new Date(iso + "T00:00:00");
+  d.setMonth(d.getMonth() + mjeseci);
+  return isoDatum(d);
 }

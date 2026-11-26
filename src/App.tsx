@@ -1,5 +1,6 @@
 import { HashRouter, Route, Routes } from "react-router-dom";
 import { Shell } from "./app/Shell";
+import { NoviServis } from "./screens/NoviServis";
 import { Pregled } from "./screens/Pregled";
 import { UIzradi } from "./screens/UIzradi";
 
@@ -9,7 +10,8 @@ export default function App() {
       <Routes>
         <Route element={<Shell />}>
           <Route index element={<Pregled />} />
-          <Route path="novi-servis" element={<UIzradi naslov="Novi servis" />} />
+          <Route path="novi-servis" element={<NoviServis />} />
+          <Route path="faktura/:id" element={<UIzradi naslov="Faktura" />} />
           <Route path="servisi" element={<UIzradi naslov="Servisi i fakture" />} />
           <Route path="klijenti" element={<UIzradi naslov="Klijenti" />} />
           <Route path="klijent/:id" element={<UIzradi naslov="Klijent" />} />

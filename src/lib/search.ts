@@ -14,3 +14,15 @@ export const normalizujRegistraciju = (s: string) => normalizuj(s).replace(/[\s-
 
 /** "+387 61 063-942" → "38761063942" */
 export const samoCifre = (s: string) => s.replace(/\D/g, "");
+
+/** Da li vozilo odgovara pretrazi: registracija (bez crtica/razmaka), model ili ime vlasnika. */
+export function odgovaraVozilu(v: { registracija: string; model: string; ime: string }, upit: string): boolean {
+  const q = normalizuj(upit.trim());
+  if (!q) return true;
+  const qReg = q.replace(/[\s-]/g, "");
+  return (
+    (qReg.length > 0 && normalizujRegistraciju(v.registracija).includes(qReg)) ||
+    normalizuj(v.model).includes(q) ||
+    normalizuj(v.ime).includes(q)
+  );
+}

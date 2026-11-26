@@ -86,6 +86,8 @@ export async function zadnjiServisi(limit = 6): Promise<ZadnjiServis[]> {
 // ───────────── Podsjetnici / pozivi ─────────────
 
 export type RezultatPoziva = "dolazi" | "mjesec" | "netreba" | "nije";
+/** „uradjeno“ = servis za ovaj razlog je upisan danas (postavlja se automatski, ne bira se). */
+export type StanjePoziva = RezultatPoziva | "uradjeno";
 
 export const IZBORI_POZIVA: [RezultatPoziva, string][] = [
   ["dolazi", "Dolazi"],
@@ -99,8 +101,8 @@ export type Poziv = {
   razlog: string;
   grupa: Grupa;
   opisRoka: string;
-  rezultat: RezultatPoziva | null;
-  /** Poziv obavljen danas — red se prikazuje zatamnjen sa „Poništi“. */
+  rezultat: StanjePoziva | null;
+  /** Poziv obavljen (ili servis urađen) danas — red se prikazuje zatamnjen sa „Poništi“. */
   nazvanDanas: boolean;
   klijent_id: number;
   ime: string;
@@ -129,6 +131,7 @@ type RedPodsjetnika = {
   prosjek_km_god: number | null;
   zadnji_datum: string | null;
   zadnji_km: number | null;
+  uradjen_datum: string | null;
 };
 
 /** Da li poziv od ranije još važi (pa ga ne treba ponovo zvati)? */
@@ -146,14 +149,15 @@ export async function podsjetnici(danaPrije: number, danas = new Date()): Promis
     SELECT p.id, p.razlog, p.rok_datum, p.rok_km, p.rezultat_poziva, p.datum_poziva,
            k.id AS klijent_id, k.ime, k.telefon,
            v.id AS vozilo_id, v.registracija, v.model, v.km AS vozilo_km, v.prosjek_km_god,
-           z.datum AS zadnji_datum, z.km AS zadnji_km
+           z.datum AS zadnji_datum, z.km AS zadnji_km, u.datum AS uradjen_datum
     FROM podsjetnik p
     JOIN vozilo v ON v.id = p.vozilo_id AND v.obrisan_at IS NULL
     JOIN klijent k ON k.id = v.klijent_id AND k.obrisan_at IS NULL
     LEFT JOIN servis z ON z.id = (
       SELECT id FROM servis WHERE vozilo_id = v.id AND obrisan_at IS NULL ORDER BY datum DESC, id DESC LIMIT 1
     )
-    WHERE p.uradjen_servis_id IS NULL`);
+    LEFT JOIN servis u ON u.id = p.uradjen_servis_id
+    WHERE p.uradjen_servis_id IS NULL OR u.datum = $1`, [isoDatum(danas)]);
 
   const danasIso = isoDatum(danas);
   const rez: (Poziv & { _dana: number })[] = [];
@@ -165,9 +169,11 @@ export async function podsjetnici(danaPrije: number, danas = new Date()): Promis
       km_datum: r.zadnji_datum,
       prosjek_km_god: r.prosjek_km_god,
     };
-    const nazvanDanas = !!r.rezultat_poziva && r.datum_poziva === danasIso;
-    if (r.rezultat_poziva && r.datum_poziva && !nazvanDanas && pozivJosVazi(r.rezultat_poziva, r.datum_poziva, danas))
+    const uradjenDanas = r.uradjen_datum === danasIso;
+    const nazvanDanas = uradjenDanas || (!!r.rezultat_poziva && r.datum_poziva === danasIso);
+    if (!uradjenDanas && r.rezultat_poziva && r.datum_poziva && !nazvanDanas && pozivJosVazi(r.rezultat_poziva, r.datum_poziva, danas))
       continue;
+    // Urađen podsjetnik ostaje na listi samo danas (zatamnjen) — i to ako je bio za zvanje.
     const { datum } = procijeniRok(ulaz);
     const dana = datum ? danaIzmedju(danas, datum) : null;
     rez.push({
@@ -175,7 +181,7 @@ export async function podsjetnici(danaPrije: number, danas = new Date()): Promis
       razlog: r.razlog,
       grupa: grupaRoka(dana, danaPrije),
       opisRoka: opisRoka(ulaz, danas),
-      rezultat: nazvanDanas ? r.rezultat_poziva : null,
+      rezultat: uradjenDanas ? "uradjeno" : nazvanDanas ? r.rezultat_poziva : null,
       nazvanDanas,
       klijent_id: r.klijent_id,
       ime: r.ime,
@@ -197,5 +203,53 @@ export async function upisiPoziv(podsjetnikId: number, rezultat: RezultatPoziva 
   await d.execute(
     "UPDATE podsjetnik SET rezultat_poziva = $1, datum_poziva = $2 WHERE id = $3",
     [rezultat, rezultat ? isoDatum() : null, podsjetnikId],
+  );
+}
+
+// ───────────── Novi servis ─────────────
+
+export type VoziloZaIzbor = {
+  id: number;
+  registracija: string;
+  model: string;
+  km: number | null;
+  klijent_id: number;
+  ime: string;
+  telefon: string;
+  zadnji_datum: string | null;
+};
+
+/** Sva aktivna vozila sa vlasnikom — filtriraju se u aplikaciji (pretraga bez dijakritika). */
+export async function vozilaZaIzbor(): Promise<VoziloZaIzbor[]> {
+  const d = await db();
+  return d.select<VoziloZaIzbor[]>(`
+    SELECT v.id, v.registracija, v.model, v.km, k.id AS klijent_id, k.ime, k.telefon,
+           (SELECT MAX(datum) FROM servis WHERE vozilo_id = v.id AND obrisan_at IS NULL) AS zadnji_datum
+    FROM vozilo v
+    JOIN klijent k ON k.id = v.klijent_id AND k.obrisan_at IS NULL
+    WHERE v.obrisan_at IS NULL
+    ORDER BY zadnji_datum DESC NULLS LAST, v.id DESC`);
+}
+
+export type StavkaSifarnika = {
+  id: number;
+  sifra: string;
+  naziv: string;
+  vrsta: "rad" | "dio";
+  jm: string;
+  cijena: number;
+  interval_mj: number | null;
+  interval_km: number | null;
+  razlog: string | null;
+  cesta: number;
+  kratko: string | null;
+  zadana_kolicina: number;
+};
+
+export async function sifarnik(): Promise<StavkaSifarnika[]> {
+  const d = await db();
+  return d.select<StavkaSifarnika[]>(
+    `SELECT id, sifra, naziv, vrsta, jm, cijena, interval_mj, interval_km, razlog, cesta, kratko, zadana_kolicina
+     FROM stavka WHERE obrisan_at IS NULL ORDER BY sifra`,
   );
 }
