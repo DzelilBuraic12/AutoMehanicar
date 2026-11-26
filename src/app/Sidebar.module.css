@@ -1,0 +1,92 @@
+.sidebar {
+  width: 244px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 14px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--ivica);
+  position: relative;
+  z-index: 20;
+}
+
+.logo {
+  align-self: stretch;
+  border: none;
+  background: transparent;
+  padding: 4px 6px 2px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.logo img { width: 100%; max-width: 200px; height: auto; display: block; }
+
+.pretraga { position: relative; }
+.pretragaIkona { position: absolute; left: 12px; top: 11px; color: var(--labela); }
+.pretraga input {
+  width: 100%;
+  height: 40px;
+  border: 1px solid var(--ivica-input);
+  border-radius: 8px;
+  background: #fff;
+  padding: 0 12px 0 38px;
+  font-size: 15px;
+  color: var(--tekst);
+}
+.pretraga input:focus { outline: 2px solid var(--bakar); outline-offset: -1px; }
+
+.nav { display: flex; flex-direction: column; gap: 2px; }
+
+.stavka {
+  height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tekst-2);
+  font-size: 15.5px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: none;
+}
+.stavka:hover { color: var(--tekst); background: var(--nav-hover); }
+.stavka.aktivna { background: var(--bakar-svijetli); color: var(--bakar-hover); font-weight: 600; }
+.stavka > .labela { flex: 1; min-width: 0; }
+
+.bedz {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--bakar);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.razmak { flex: 1; }
+
+.zakljucaj {
+  height: 42px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--prigusen);
+  font-size: 15px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  cursor: pointer;
+}
+.zakljucaj:hover { background: var(--nav-hover); color: var(--tekst); }

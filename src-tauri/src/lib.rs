@@ -1,0 +1,120 @@
+use tauri_plugin_sql::{Migration, MigrationKind};
+
+/// Shema baze — prema README (design_handoff_servisna_knjiga v3, „Model podataka“).
+/// Novac se čuva kao REAL u KM, datumi kao ISO tekst (YYYY-MM-DD).
+const SHEMA_V1: &str = r#"
+CREATE TABLE klijent (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ime         TEXT NOT NULL,
+    telefon     TEXT NOT NULL DEFAULT '',
+    adresa      TEXT NOT NULL DEFAULT '',
+    napomena    TEXT NOT NULL DEFAULT '',
+    klijent_od  TEXT NOT NULL DEFAULT (date('now')),
+    obrisan_at  TEXT
+);
+
+CREATE TABLE vozilo (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    klijent_id      INTEGER NOT NULL REFERENCES klijent(id),
+    registracija    TEXT NOT NULL,
+    model           TEXT NOT NULL,
+    godiste         INTEGER,
+    sasija          TEXT NOT NULL DEFAULT '',
+    motor           TEXT NOT NULL DEFAULT '',
+    km              INTEGER,
+    prosjek_km_god  INTEGER,
+    obrisan_at      TEXT
+);
+CREATE INDEX vozilo_klijent ON vozilo(klijent_id);
+
+CREATE TABLE faktura (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    broj            INTEGER NOT NULL,
+    godina          INTEGER NOT NULL,
+    servis_id       INTEGER NOT NULL,
+    datum           TEXT NOT NULL,
+    status          TEXT NOT NULL CHECK (status IN ('placena','neplacena','djelimicno','stornirana')),
+    nacin_placanja  TEXT NOT NULL,
+    storno_at       TEXT,
+    UNIQUE (godina, broj)
+);
+
+CREATE TABLE servis (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    vozilo_id       INTEGER NOT NULL REFERENCES vozilo(id),
+    datum           TEXT NOT NULL,
+    km              INTEGER,
+    opis            TEXT NOT NULL DEFAULT '',
+    nacin_placanja  TEXT NOT NULL CHECK (nacin_placanja IN ('gotovina','ziralno','djelimicno','kasnije')),
+    faktura_id      INTEGER REFERENCES faktura(id),
+    obrisan_at      TEXT
+);
+CREATE INDEX servis_vozilo ON servis(vozilo_id);
+CREATE INDEX servis_datum ON servis(datum);
+
+CREATE TABLE stavka (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    sifra        TEXT NOT NULL,
+    naziv        TEXT NOT NULL,
+    vrsta        TEXT NOT NULL CHECK (vrsta IN ('rad','dio')),
+    jm           TEXT NOT NULL,
+    cijena       REAL NOT NULL DEFAULT 0,
+    interval_mj  INTEGER,
+    interval_km  INTEGER,
+    razlog       TEXT,
+    cesta        INTEGER NOT NULL DEFAULT 0,
+    obrisan_at   TEXT
+);
+
+CREATE TABLE servis_stavka (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    servis_id  INTEGER NOT NULL REFERENCES servis(id),
+    stavka_id  INTEGER REFERENCES stavka(id),
+    opis       TEXT NOT NULL,
+    vrsta      TEXT NOT NULL CHECK (vrsta IN ('rad','dio')),
+    kolicina   REAL NOT NULL DEFAULT 1,
+    jm         TEXT NOT NULL,
+    cijena     REAL NOT NULL
+);
+CREATE INDEX servis_stavka_servis ON servis_stavka(servis_id);
+
+CREATE TABLE uplata (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    servis_id  INTEGER NOT NULL REFERENCES servis(id),
+    datum      TEXT NOT NULL,
+    iznos      REAL NOT NULL
+);
+CREATE INDEX uplata_servis ON uplata(servis_id);
+
+CREATE TABLE podsjetnik (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    vozilo_id          INTEGER NOT NULL REFERENCES vozilo(id),
+    razlog             TEXT NOT NULL,
+    rok_datum          TEXT,
+    rok_km             INTEGER,
+    rezultat_poziva    TEXT,
+    datum_poziva       TEXT,
+    uradjen_servis_id  INTEGER REFERENCES servis(id)
+);
+CREATE INDEX podsjetnik_vozilo ON podsjetnik(vozilo_id);
+"#;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let migracije = vec![Migration {
+        version: 1,
+        description: "pocetna_shema",
+        sql: SHEMA_V1,
+        kind: MigrationKind::Up,
+    }];
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_sql::Builder::default()
+                .add_migrations("sqlite:knjiga.db", migracije)
+                .build(),
+        )
+        .run(tauri::generate_context!())
+        .expect("greška pri pokretanju aplikacije");
+}

@@ -1,0 +1,101 @@
+/* Dizajn tokeni — README „Dizajn tokeni“ (v3). */
+:root {
+  --bg: #f2eee6;
+  --sidebar: #fbf8f2;
+  --kartica: #fffdf8;
+  --th-bg: #f7f2ea;
+  --red-hover: #f8f1e6;
+  --razdjelnik: #ede6da;
+
+  --ivica: #e2dacc;
+  --ivica-input: #d8cfbf;
+  --ivica-dugme: #d3c9b8;
+  --ivica-isprekidana: #cfc5b4;
+
+  --tekst: #1f1c18;
+  --tekst-2: #3e3830;
+  --prigusen: #5c5549;
+  --labela: #6f675b;
+  --placeholder: #847b6c;
+  --chevron: #a89e8d;
+
+  --bakar: #a0521c;
+  --bakar-hover: #87431a;
+  --bakar-svijetli: #f3e6d6;
+  --bakar-bg: #fff6ec;
+  --bakar-bg-2: #fffbf4;
+  --bakar-ivica: #c9a27e;
+  --nav-hover: #f3ece0;
+
+  --zeleno: #2e6a3e;
+  --zeleno-bg: #eef4ea;
+  --zeleno-ivica: #bfd3b8;
+
+  --crveno: #a63a24;
+  --crveno-hover: #8c2f1c;
+  --crveno-bg: #fbeee8;
+  --crveno-ivica: #e7c3b6;
+
+  --djelimicno: #87650f;
+  --stornirano: #746b5e;
+  --prekidac-off: #cfc5b4;
+  --tablica-plava: #2c55a8;
+
+  --font-ui: "Schibsted Grotesk Variable", "Schibsted Grotesk", sans-serif;
+  --font-naslov: "Newsreader Variable", "Newsreader", Georgia, serif;
+  --font-tablica: "Barlow Semi Condensed", sans-serif;
+
+  --sjena-dropdown: 0 14px 36px rgba(60, 40, 20, 0.16);
+  --sjena-toast: 0 10px 30px rgba(30, 20, 10, 0.25);
+  --sjena-dijalog: 0 20px 60px rgba(30, 20, 10, 0.3);
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; margin: 0; }
+
+body {
+  background: var(--bg);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--tekst);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--bakar); }
+a:hover { color: var(--bakar-hover); }
+button, input, textarea, select { font-family: inherit; }
+input::placeholder, textarea::placeholder { color: var(--placeholder); }
+:focus-visible { outline: 2px solid var(--bakar); outline-offset: -1px; }
+
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-thumb { background: #d6ccbb; border-radius: 8px; border: 3px solid var(--bg); }
+::-webkit-scrollbar-track { background: transparent; }
+
+h1 {
+  margin: 0;
+  font-family: var(--font-naslov);
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+}
+h2 {
+  margin: 0;
+  font-family: var(--font-naslov);
+  font-size: 25px;
+  font-weight: 500;
+}
+
+.broj { font-variant-numeric: tabular-nums; }
+
+/* Monohromatska ikona — SVG kao CSS mask, boja = currentColor */
+.ikona {
+  display: inline-block;
+  flex: none;
+  background: currentColor;
+  -webkit-mask: var(--ikona) center / contain no-repeat;
+  mask: var(--ikona) center / contain no-repeat;
+}

@@ -1,0 +1,16 @@
+// Pretraga neosjetljiva na velika/mala slova i dijakritike (č ć š ž đ);
+// registracija bez crtica i razmaka; telefon po ciframa.
+
+export function normalizuj(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/đ/g, "dj")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+}
+
+/** "A12-K-345" → "a12k345" */
+export const normalizujRegistraciju = (s: string) => normalizuj(s).replace(/[\s-]/g, "");
+
+/** "+387 61 063-942" → "38761063942" */
+export const samoCifre = (s: string) => s.replace(/\D/g, "");
