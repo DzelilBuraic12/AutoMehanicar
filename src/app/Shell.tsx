@@ -1,12 +1,35 @@
-import { Outlet } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Outlet, useLocation } from "react-router-dom";
+import { postavke } from "../data/postavke";
+import { ubaciPrimjerPodatke } from "../data/seed";
+import { podsjetnici } from "../data/upiti";
+import { osvjezi, useUpit } from "../data/useUpit";
 import { Sidebar } from "./Sidebar";
 
 export function Shell() {
+  const [spremno, setSpremno] = useState(!import.meta.env.DEV);
+  const { pathname } = useLocation();
+
+  // U razvoju: prazna baza dobije primjer-podatke iz prototipa.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    ubaciPrimjerPodatke()
+      .then((ubacio) => ubacio && osvjezi())
+      .catch((e) => console.error("Primjer-podaci nisu ubačeni:", e))
+      .finally(() => setSpremno(true));
+  }, []);
+
+  const { podaci: pozivi = [] } = useUpit(() => podsjetnici(postavke.danaPrije));
+  const trebaNazvati = pozivi.filter((p) => p.grupa !== "kasnije" && !p.nazvanDanas).length;
+
   return (
     <div style={{ height: "100%", display: "flex" }}>
-      <Sidebar trebaNazvati={0} lozinkaUkljucena={false} onZakljucaj={() => {}} />
-      <main style={{ flex: 1, minWidth: 0, overflow: "auto", padding: "30px 40px 44px", background: "var(--bg)" }}>
-        <Outlet />
+      <Sidebar trebaNazvati={trebaNazvati} lozinkaUkljucena={false} onZakljucaj={() => {}} />
+      <main
+        key={pathname}
+        style={{ flex: 1, minWidth: 0, overflow: "auto", padding: "30px 40px 44px", background: "var(--bg)" }}
+      >
+        {spremno && <Outlet />}
       </main>
     </div>
   );

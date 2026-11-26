@@ -17,6 +17,19 @@ export function fmtDatum(d: string | Date): string {
   return `${dd}.${mm}.${dt.getFullYear()}`;
 }
 
+const DANI = ["Nedjelja", "Ponedjeljak", "Utorak", "Srijeda", "Četvrtak", "Petak", "Subota"];
+const MJESECI = ["januar", "februar", "mart", "april", "maj", "juni", "juli", "august", "septembar", "oktobar", "novembar", "decembar"];
+
+/** Date → "Srijeda, 25. novembar 2026." */
+export const fmtDugiDatum = (dt: Date) =>
+  `${DANI[dt.getDay()]}, ${dt.getDate()}. ${MJESECI[dt.getMonth()]} ${dt.getFullYear()}.`;
+
+/** Date → "novembar 2026." */
+export const fmtMjesec = (dt: Date) => `${MJESECI[dt.getMonth()]} ${dt.getFullYear()}.`;
+
+/** Broj faktura iz baze → "112/2026" */
+export const fmtBrojFakture = (broj: number, godina: number) => `${String(broj).padStart(3, "0")}/${godina}`;
+
 /** Date → "2026-11-26" (format za bazu) */
 export function isoDatum(dt: Date = new Date()): string {
   const mm = String(dt.getMonth() + 1).padStart(2, "0");

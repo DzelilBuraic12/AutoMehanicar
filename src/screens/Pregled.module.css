@@ -1,0 +1,203 @@
+.ekran { display: flex; flex-direction: column; gap: 34px; }
+
+.zaglavlje { display: flex; flex-direction: column; gap: 6px; }
+.datum { font-size: 14.5px; color: var(--labela); }
+
+/* ── Kartice ── */
+.kartice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.kartica {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--ivica);
+  border-radius: 10px;
+  background: var(--kartica);
+  text-align: left;
+  cursor: pointer;
+  color: var(--tekst);
+  min-width: 0;
+}
+.kartica:hover { border-color: var(--bakar-ivica); background: var(--bakar-bg-2); }
+.karticaLabela { font-size: 14px; font-weight: 600; color: var(--prigusen); }
+.karticaVrijednost {
+  font-family: var(--font-naslov);
+  font-size: 31px;
+  font-weight: 500;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.karticaJedinica { font-size: 17px; color: var(--prigusen); }
+.karticaPod { font-size: 13.5px; color: var(--labela); }
+
+/* ── Koga treba nazvati ── */
+.sekcija { display: flex; flex-direction: column; gap: 18px; }
+.sekcijaNaslov { display: flex; flex-direction: column; gap: 4px; }
+.uputa { font-size: 15px; color: var(--prigusen); }
+.grupe { display: flex; flex-direction: column; gap: 22px; }
+.grupa { display: flex; flex-direction: column; gap: 10px; }
+.grupaNaslov { font-size: 14.5px; font-weight: 600; }
+
+.lista {
+  background: var(--razdjelnik);
+  border: 1px solid var(--ivica);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.poziv { display: flex; flex-direction: column; background: var(--kartica); }
+.pozivRed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.05fr) 160px;
+  gap: 20px;
+  align-items: center;
+  padding: 14px 20px;
+}
+.kolona { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+.linkIme {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--tekst);
+  cursor: pointer;
+  text-align: left;
+}
+.linkIme:hover { color: var(--bakar-hover); }
+.telefon { font-size: 15.5px; color: var(--tekst-2); letter-spacing: 0.01em; }
+
+.linkVozilo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  color: var(--tekst);
+  font-size: 15px;
+}
+
+.razlog { display: flex; flex-direction: column; gap: 3px; }
+.razlogNaziv { font-weight: 600; font-size: 15px; }
+.razlogRok { font-size: 14px; }
+.razlogZadnji { font-size: 13.5px; color: var(--labela); }
+
+.akcija { display: flex; justify-content: flex-end; }
+.dugmeNazvao {
+  height: 40px;
+  padding: 0 15px 0 13px;
+  border: 1px solid var(--ivica-dugme);
+  border-radius: 8px;
+  background: var(--kartica);
+  color: var(--tekst);
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.dugmeNazvao:hover { border-color: var(--bakar); }
+.dugmeNazvao.otvoreno { background: var(--bakar-svijetli); border-color: #e2cbb0; color: var(--bakar-hover); }
+
+.gotovo { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.gotovoLabela { font-size: 14.5px; font-weight: 600; color: var(--zeleno); display: flex; align-items: center; gap: 6px; }
+.ponisti {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 13.5px;
+  color: var(--labela);
+  cursor: pointer;
+}
+.ponisti:hover { color: var(--tekst); text-decoration: underline; }
+
+.izbori {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 20px 14px;
+  background: var(--red-hover);
+  border-top: 1px dashed #e2d3be;
+}
+.izboriPitanje { font-size: 14.5px; color: var(--prigusen); margin-right: 6px; }
+.pilula {
+  height: 36px;
+  padding: 0 15px;
+  border: 1px solid var(--ivica-dugme);
+  border-radius: 18px;
+  background: var(--kartica);
+  font-size: 14.5px;
+  font-weight: 500;
+  cursor: pointer;
+  color: var(--tekst);
+}
+.pilula:hover { border-color: var(--bakar); color: var(--bakar-hover); }
+
+/* ── Zadnji servisi ── */
+.tabelaSekcija { display: flex; flex-direction: column; gap: 12px; }
+.tabelaNaslov { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.linkSvi {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--bakar-hover);
+  cursor: pointer;
+}
+.linkSvi:hover { text-decoration: underline; }
+
+.tabela {
+  border: 1px solid var(--ivica);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--razdjelnik);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.th, .tr {
+  display: grid;
+  grid-template-columns: 110px 120px minmax(0, 1fr) minmax(0, 1.3fr) 110px;
+  gap: 18px;
+  align-items: center;
+  padding: 0 20px;
+}
+.th { height: 42px; background: var(--th-bg); font-size: 13.5px; font-weight: 600; color: var(--prigusen); }
+.tr {
+  min-height: 56px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border: none;
+  background: var(--kartica);
+  text-align: left;
+  font-size: 15px;
+  color: var(--tekst);
+  cursor: pointer;
+}
+.tr:hover { background: var(--red-hover); }
+.trDatum { font-family: var(--font-naslov); font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.trVozilo { display: flex; flex-direction: column; min-width: 0; }
+.trVlasnik { font-size: 14px; color: var(--prigusen); }
+.trOpis { color: var(--tekst-2); }
+.desno { text-align: right; }
+
+.prazno { padding: 18px 20px; background: var(--kartica); color: var(--prigusen); }
