@@ -31,3 +31,8 @@ export const sacuvajServis = (s: NoviServis) =>
     "sacuvaj_servis",
     { s },
   );
+
+export const oznaciPlacenu = (fakturaId: number, datum: string) =>
+  invoke<void>("oznaci_placenu", { fakturaId, datum });
+
+export const stornirajFakturu = (fakturaId: number) => invoke<void>("storniraj_fakturu", { fakturaId });

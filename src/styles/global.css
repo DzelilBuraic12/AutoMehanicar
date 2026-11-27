@@ -147,3 +147,20 @@ h2 {
 /* Polje sa sufiksom („km“, „KM“, „l“) */
 .saSufiksom { position: relative; display: block; }
 .saSufiksom > .sufiks { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 14.5px; color: var(--labela); pointer-events: none; }
+
+/* ── Štampa fakture: samo A4 list, skaliran na cijelu stranu (620px → 210mm) ── */
+@page { size: A4; margin: 0; }
+@media print {
+  html, body, #root { height: auto; overflow: visible; background: #fff; }
+  body * { visibility: hidden; }
+  .faktura-a4, .faktura-a4 * { visibility: visible; }
+  .faktura-a4 {
+    position: fixed;
+    left: 0;
+    top: 0;
+    zoom: 1.28;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

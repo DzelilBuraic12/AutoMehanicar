@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Ikona } from "../components/Ikona";
 import { Tablica } from "../components/Tablica";
-import { postavke } from "../data/postavke";
+import { usePostavke } from "../data/postavke";
 import {
   IZBORI_POZIVA,
   podsjetnici,
@@ -40,10 +40,10 @@ function naslovPoziva(preostalo: number) {
 export function Pregled() {
   const navigate = useNavigate();
   const danas = new Date();
-  const { danaPrije } = postavke;
+  const { dana_prije: danaPrije } = usePostavke();
 
   const { podaci: stat } = useUpit(() => statistikaPregleda());
-  const { podaci: pozivi = [] } = useUpit(() => podsjetnici(danaPrije));
+  const { podaci: pozivi = [] } = useUpit(() => podsjetnici(danaPrije), [danaPrije]);
   const { podaci: zadnji = [] } = useUpit(() => zadnjiServisi(6));
 
   const zaZvati = pozivi.filter((p) => p.grupa !== "kasnije");

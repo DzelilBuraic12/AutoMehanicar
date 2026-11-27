@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import { postavke } from "../data/postavke";
+import { usePostavke } from "../data/postavke";
 import { ubaciPrimjerPodatke } from "../data/seed";
 import { podsjetnici } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
@@ -20,7 +20,8 @@ export function Shell() {
       .finally(() => setSpremno(true));
   }, []);
 
-  const { podaci: pozivi = [] } = useUpit(() => podsjetnici(postavke.danaPrije));
+  const { dana_prije } = usePostavke();
+  const { podaci: pozivi = [] } = useUpit(() => podsjetnici(dana_prije), [dana_prije]);
   const trebaNazvati = pozivi.filter((p) => p.grupa !== "kasnije" && !p.nazvanDanas).length;
 
   return (

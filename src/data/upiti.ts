@@ -253,3 +253,65 @@ export async function sifarnik(): Promise<StavkaSifarnika[]> {
      FROM stavka WHERE obrisan_at IS NULL ORDER BY sifra`,
   );
 }
+
+// ───────────── Faktura ─────────────
+
+export type StatusFakture = "placena" | "neplacena" | "djelimicno" | "stornirana";
+
+export const STATUS_FAKTURE: Record<StatusFakture, { labela: string; boja: string }> = {
+  placena: { labela: "Plaćena", boja: "var(--zeleno)" },
+  neplacena: { labela: "Neplaćena", boja: "var(--crveno)" },
+  djelimicno: { labela: "Djelimično plaćena", boja: "var(--djelimicno)" },
+  stornirana: { labela: "Stornirana", boja: "var(--stornirano)" },
+};
+
+/** Kako piše na fakturi. „Plaća kasnije“ je na fakturi „Odgođeno“ (kao u prototipu). */
+export const NACIN_NA_FAKTURI: Record<string, string> = {
+  gotovina: "Gotovina",
+  ziralno: "Žiralno",
+  djelimicno: "Djelimično",
+  kasnije: "Odgođeno",
+};
+
+export type FakturaDetalj = {
+  id: number;
+  broj: number;
+  godina: number;
+  datum: string;
+  status: StatusFakture;
+  nacin_placanja: string;
+  servis_id: number;
+  km: number | null;
+  vozilo_id: number;
+  registracija: string;
+  model: string;
+  ime: string;
+  adresa: string;
+  iznos: number;
+  uplaceno: number;
+  stavke: { opis: string; kolicina: number; jm: string; cijena: number }[];
+};
+
+export async function fakturaDetalj(id: number): Promise<FakturaDetalj | null> {
+  const d = await db();
+  const [f] = await d.select<Omit<FakturaDetalj, "stavke">[]>(
+    `SELECT f.id, f.broj, f.godina, f.datum, f.status, f.nacin_placanja, f.servis_id,
+            s.km, v.id AS vozilo_id, v.registracija, v.model, k.ime, k.adresa,
+            COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
+            COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS uplaceno
+     FROM faktura f
+     JOIN servis s ON s.id = f.servis_id
+     JOIN vozilo v ON v.id = s.vozilo_id
+     JOIN klijent k ON k.id = v.klijent_id
+     WHERE f.id = $1`,
+    [id],
+  );
+  if (!f) return null;
+  const stavke = await d.select<FakturaDetalj["stavke"]>(
+    "SELECT opis, kolicina, jm, cijena FROM servis_stavka WHERE servis_id = $1 ORDER BY id",
+    [f.servis_id],
+  );
+  // Neplaćena sa barem jednom uplatom se prikazuje kao djelimično plaćena.
+  const status: StatusFakture = f.status === "neplacena" && f.uplaceno > 0.005 ? "djelimicno" : f.status;
+  return { ...f, status, stavke };
+}

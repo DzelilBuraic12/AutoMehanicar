@@ -1,0 +1,217 @@
+import { useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useToast } from "../app/Toast";
+import { FakturaA4 } from "../components/FakturaA4";
+import { Ikona } from "../components/Ikona";
+import { Tablica } from "../components/Tablica";
+import { oznaciPlacenu, stornirajFakturu } from "../data/komande";
+import { usePostavke } from "../data/postavke";
+import { fakturaDetalj, NACIN_NA_FAKTURI, STATUS_FAKTURE } from "../data/upiti";
+import { osvjezi, useUpit } from "../data/useUpit";
+import { fmtBrojFakture, fmtKM, isoDatum } from "../lib/format";
+
+/** Odakle se došlo na fakturu — za dugme „Nazad“. Šalje se kroz navigate(…, { state: { nazad } }). */
+export type Nazad = { labela: string; put: string };
+
+export function Faktura() {
+  const id = Number(useParams().id);
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { firma } = usePostavke();
+  const nazad: Nazad = (useLocation().state as { nazad?: Nazad } | null)?.nazad ?? {
+    labela: "Sve fakture",
+    put: "/servisi?tab=sve",
+  };
+  const { podaci: f, greska } = useUpit(() => fakturaDetalj(id), [id]);
+  const [pitaStorno, setPitaStorno] = useState(false);
+
+  if (greska) return <p>Faktura se ne može učitati.</p>;
+  if (f === undefined) return null;
+  if (f === null) return <p>Faktura nije pronađena.</p>;
+
+  const broj = fmtBrojFakture(f.broj, f.godina);
+  const st = STATUS_FAKTURE[f.status];
+  const mozePlatiti = f.status === "neplacena" || f.status === "djelimicno";
+
+  async function radi(akcija: () => Promise<void>, poruka: string) {
+    try {
+      await akcija();
+      osvjezi();
+      toast(poruka);
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+
+  function stampaj() {
+    // Za sada sistemski prozor za štampu (izbor štampača ili „Sačuvaj kao PDF“).
+    // Direktna štampa na štampač iz Postavki dolazi sa ekranom Postavke.
+    window.print();
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <button
+        onClick={() => navigate(nazad.put)}
+        style={{
+          alignSelf: "flex-start",
+          height: 28,
+          padding: 0,
+          border: "none",
+          background: "transparent",
+          color: "var(--bakar-hover)",
+          fontSize: 15,
+          fontWeight: 600,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 6,
+          cursor: "pointer",
+        }}
+      >
+        <Ikona ime="back" velicina={17} />
+        {nazad.labela}
+      </button>
+
+      <div style={{ display: "grid", gridTemplateColumns: "620px minmax(0,1fr)", gap: 48, alignItems: "start" }}>
+        <FakturaA4 f={f} firma={firma} />
+
+        <div style={{ position: "sticky", top: 0, display: "flex", flexDirection: "column", gap: 24, maxWidth: 340 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <span style={{ fontSize: 14.5, color: "var(--labela)" }}>Faktura</span>
+            <h1 className="broj" style={{ lineHeight: 1.05 }}>{broj}</h1>
+            <span style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, fontSize: 15, fontWeight: 600, color: st.boja }}>
+              <span style={{ width: 9, height: 9, borderRadius: 5, background: "currentColor" }} />
+              {st.labela}
+              <span style={{ color: "var(--labela)", fontWeight: 400 }}>· {NACIN_NA_FAKTURI[f.nacin_placanja]}</span>
+            </span>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span
+              className="broj"
+              style={{ fontFamily: "var(--font-naslov)", fontSize: 40, fontWeight: 500, lineHeight: 1.05, letterSpacing: "-.01em" }}
+            >
+              {fmtKM(f.iznos)} <span style={{ fontSize: 19, color: "var(--prigusen)" }}>KM</span>
+            </span>
+            {f.status === "djelimicno" && (
+              <span style={{ fontSize: 14.5, color: "var(--tekst-2)" }}>
+                Uplaćeno {fmtKM(f.uplaceno)} KM, ostalo {fmtKM(f.iznos - f.uplaceno)} KM.
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <button className="dugme-primarno" style={dugme(46)} onClick={stampaj}>
+              <Ikona ime="printer" velicina={18} />
+              Štampaj
+            </button>
+            <button className="dugme-sekundarno" style={dugme(44)} onClick={stampaj}>
+              <Ikona ime="download" velicina={17} />
+              Sačuvaj kao PDF
+            </button>
+            {mozePlatiti && (
+              <button
+                style={{
+                  ...dugme(44),
+                  border: "1px solid var(--zeleno-ivica)",
+                  borderRadius: 8,
+                  background: "var(--zeleno-bg)",
+                  color: "var(--zeleno)",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+                onClick={() => radi(() => oznaciPlacenu(f.id, isoDatum()), `Faktura ${broj} je označena kao plaćena.`)}
+              >
+                <Ikona ime="check" velicina={17} />
+                Označi kao plaćenu
+              </button>
+            )}
+          </div>
+
+          <button
+            onClick={() => navigate(`/vozilo/${f.vozilo_id}`)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "12px 14px",
+              border: "1px solid var(--ivica)",
+              borderRadius: 8,
+              background: "var(--kartica)",
+              textAlign: "left",
+              cursor: "pointer",
+              color: "var(--tekst)",
+            }}
+          >
+            <Tablica reg={f.registracija} />
+            <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+              <span style={{ fontSize: 14.5, fontWeight: 600 }}>{f.model}</span>
+              <span style={{ fontSize: 13.5, color: "var(--prigusen)" }}>{f.ime}</span>
+            </span>
+            <Ikona ime="chevron" velicina={16} style={{ color: "var(--chevron)" }} />
+          </button>
+
+          {f.status !== "stornirana" &&
+            (pitaStorno ? (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                  padding: 16,
+                  border: "1px solid var(--crveno-ivica)",
+                  borderRadius: 8,
+                  background: "var(--crveno-bg)",
+                }}
+              >
+                <span style={{ fontSize: 14.5, color: "var(--tekst-2)", lineHeight: 1.45 }}>
+                  Faktura ostaje u knjizi, ali se više ne računa u promet. Ako treba, poslije napravite novu.
+                </span>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    className="dugme-primarno"
+                    style={{ height: 40, background: "var(--crveno)" }}
+                    onClick={() => {
+                      setPitaStorno(false);
+                      radi(() => stornirajFakturu(f.id), `Faktura ${broj} je stornirana.`);
+                    }}
+                  >
+                    Da, storniraj
+                  </button>
+                  <button className="dugme-sekundarno" style={{ height: 40 }} onClick={() => setPitaStorno(false)}>
+                    Odustani
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                onClick={() => setPitaStorno(true)}
+                style={{
+                  alignSelf: "flex-start",
+                  border: "none",
+                  background: "transparent",
+                  padding: 0,
+                  fontSize: 14.5,
+                  fontWeight: 600,
+                  color: "var(--crveno)",
+                  cursor: "pointer",
+                }}
+              >
+                Storniraj fakturu…
+              </button>
+            ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const dugme = (h: number) =>
+  ({
+    height: h,
+    fontSize: 15.5,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 9,
+  }) as const;

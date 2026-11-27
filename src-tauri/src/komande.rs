@@ -83,7 +83,10 @@ pub async fn dodaj_klijenta_u(pool: &Pool<Sqlite>, k: NoviKlijent) -> Rezultat<D
     };
 
     tx.commit().await.map_err(greska)?;
-    Ok(DodanKlijent { klijent_id, vozilo_id })
+    Ok(DodanKlijent {
+        klijent_id,
+        vozilo_id,
+    })
 }
 
 // ───────────── Novi servis ─────────────
@@ -146,17 +149,22 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
     }
     let ukupno: f64 = s.stavke.iter().map(|x| x.kolicina * x.cijena).sum();
     let ukupno = (ukupno * 100.0).round() / 100.0;
-    let placeno = if s.nacin == "djelimicno" { s.placeno_sada.clamp(0.0, ukupno) } else { 0.0 };
+    let placeno = if s.nacin == "djelimicno" {
+        s.placeno_sada.clamp(0.0, ukupno)
+    } else {
+        0.0
+    };
 
     let mut tx = pool.begin().await.map_err(greska)?;
 
     // Kilometraža: ako nije upisana, uzmi zadnju poznatu sa vozila.
-    let km_vozila: Option<i64> = sqlx::query_scalar("SELECT km FROM vozilo WHERE id = ? AND obrisan_at IS NULL")
-        .bind(s.vozilo_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(greska)?
-        .ok_or("Vozilo nije pronađeno.")?;
+    let km_vozila: Option<i64> =
+        sqlx::query_scalar("SELECT km FROM vozilo WHERE id = ? AND obrisan_at IS NULL")
+            .bind(s.vozilo_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(greska)?
+            .ok_or("Vozilo nije pronađeno.")?;
     let km = s.km.or(km_vozila);
 
     let servis_id = sqlx::query(
@@ -220,14 +228,16 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
         .map_err(greska)?;
     }
     for p in &s.podsjetnici {
-        sqlx::query("INSERT INTO podsjetnik (vozilo_id, razlog, rok_datum, rok_km) VALUES (?, ?, ?, ?)")
-            .bind(s.vozilo_id)
-            .bind(&p.razlog)
-            .bind(&p.rok_datum)
-            .bind(p.rok_km)
-            .execute(&mut *tx)
-            .await
-            .map_err(greska)?;
+        sqlx::query(
+            "INSERT INTO podsjetnik (vozilo_id, razlog, rok_datum, rok_km) VALUES (?, ?, ?, ?)",
+        )
+        .bind(s.vozilo_id)
+        .bind(&p.razlog)
+        .bind(&p.rok_datum)
+        .bind(p.rok_km)
+        .execute(&mut *tx)
+        .await
+        .map_err(greska)?;
     }
 
     let ostaje_dug = match s.nacin.as_str() {
@@ -237,12 +247,17 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
     };
 
     let (faktura_id, broj_fakture) = if s.napravi_fakturu {
-        let godina: i64 = s.datum.get(0..4).and_then(|g| g.parse().ok()).ok_or("Neispravan datum.")?;
-        let broj: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(broj), 0) + 1 FROM faktura WHERE godina = ?")
-            .bind(godina)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(greska)?;
+        let godina: i64 = s
+            .datum
+            .get(0..4)
+            .and_then(|g| g.parse().ok())
+            .ok_or("Neispravan datum.")?;
+        let broj: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(broj), 0) + 1 FROM faktura WHERE godina = ?")
+                .bind(godina)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(greska)?;
         // Žiralno se vodi kao dug dok se faktura ne označi plaćenom.
         let status = match s.nacin.as_str() {
             "gotovina" => "placena",
@@ -275,7 +290,80 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
     };
 
     tx.commit().await.map_err(greska)?;
-    Ok(SnimljenServis { servis_id, faktura_id, broj_fakture, ostaje_dug })
+    Ok(SnimljenServis {
+        servis_id,
+        faktura_id,
+        broj_fakture,
+        ostaje_dug,
+    })
+}
+
+// ───────────── Faktura: plaćena / storno ─────────────
+
+/// Označi fakturu plaćenom: ostatak se upisuje kao uplata (da „uplaćeno“ uvijek odgovara iznosu).
+#[tauri::command]
+pub async fn oznaci_placenu(app: AppHandle, faktura_id: i64, datum: String) -> Rezultat<()> {
+    oznaci_placenu_u(&bazen(&app).await?, faktura_id, &datum).await
+}
+
+pub async fn oznaci_placenu_u(pool: &Pool<Sqlite>, faktura_id: i64, datum: &str) -> Rezultat<()> {
+    let mut tx = pool.begin().await.map_err(greska)?;
+    let (servis_id, status): (i64, String) =
+        sqlx::query_as("SELECT servis_id, status FROM faktura WHERE id = ?")
+            .bind(faktura_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(greska)?
+            .ok_or("Faktura nije pronađena.")?;
+    if status == "stornirana" {
+        return Err("Stornirana faktura se ne može označiti kao plaćena.".into());
+    }
+    let ostatak: f64 = sqlx::query_scalar(
+        "SELECT ROUND(
+            COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = ?1), 0)
+          - COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = ?1), 0), 2)",
+    )
+    .bind(servis_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(greska)?;
+    if ostatak > 0.005 {
+        sqlx::query("INSERT INTO uplata (servis_id, datum, iznos) VALUES (?, ?, ?)")
+            .bind(servis_id)
+            .bind(datum)
+            .bind(ostatak)
+            .execute(&mut *tx)
+            .await
+            .map_err(greska)?;
+    }
+    sqlx::query("UPDATE faktura SET status = 'placena' WHERE id = ?")
+        .bind(faktura_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(greska)?;
+    tx.commit().await.map_err(greska)
+}
+
+/// Storno: izdana faktura se nikad ne briše, samo prestaje važiti (ne računa se u promet ni dug).
+#[tauri::command]
+pub async fn storniraj_fakturu(app: AppHandle, faktura_id: i64) -> Rezultat<()> {
+    storniraj_fakturu_u(&bazen(&app).await?, faktura_id).await
+}
+
+pub async fn storniraj_fakturu_u(pool: &Pool<Sqlite>, faktura_id: i64) -> Rezultat<()> {
+    let n = sqlx::query(
+        "UPDATE faktura SET status = 'stornirana', storno_at = datetime('now', 'localtime')
+         WHERE id = ? AND status <> 'stornirana'",
+    )
+    .bind(faktura_id)
+    .execute(pool)
+    .await
+    .map_err(greska)?
+    .rows_affected();
+    if n == 0 {
+        return Err("Faktura nije pronađena ili je već stornirana.".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -284,7 +372,11 @@ mod testovi {
     use sqlx::sqlite::SqlitePoolOptions;
 
     async fn baza() -> Pool<Sqlite> {
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
         sqlx::raw_sql(crate::SHEMA_V1).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V2).execute(&pool).await.unwrap();
         pool
@@ -297,7 +389,12 @@ mod testovi {
                 ime: " Amir Kovačević ".into(),
                 telefon: "061 111 222".into(),
                 adresa: "".into(),
-                vozilo: Some(NovoVozilo { registracija: "a12-b-345".into(), model: "VW Golf".into(), godiste: Some(2012), sasija: "".into() }),
+                vozilo: Some(NovoVozilo {
+                    registracija: "a12-b-345".into(),
+                    model: "VW Golf".into(),
+                    godiste: Some(2012),
+                    sasija: "".into(),
+                }),
             },
         )
         .await
@@ -314,10 +411,28 @@ mod testovi {
             nacin: nacin.into(),
             placeno_sada: placeno,
             stavke: vec![
-                StavkaServisa { stavka_id: None, opis: "Zamjena ulja".into(), vrsta: "rad".into(), kolicina: 1.0, jm: "usl.".into(), cijena: 25.0 },
-                StavkaServisa { stavka_id: None, opis: "Ulje 5W-30".into(), vrsta: "dio".into(), kolicina: 4.5, jm: "l".into(), cijena: 14.0 },
+                StavkaServisa {
+                    stavka_id: None,
+                    opis: "Zamjena ulja".into(),
+                    vrsta: "rad".into(),
+                    kolicina: 1.0,
+                    jm: "usl.".into(),
+                    cijena: 25.0,
+                },
+                StavkaServisa {
+                    stavka_id: None,
+                    opis: "Ulje 5W-30".into(),
+                    vrsta: "dio".into(),
+                    kolicina: 4.5,
+                    jm: "l".into(),
+                    cijena: 14.0,
+                },
             ],
-            podsjetnici: vec![PodsjetnikUlaz { razlog: "Ulje + filteri".into(), rok_datum: Some("2027-11-26".into()), rok_km: Some(210_000) }],
+            podsjetnici: vec![PodsjetnikUlaz {
+                razlog: "Ulje + filteri".into(),
+                rok_datum: Some("2027-11-26".into()),
+                rok_km: Some(210_000),
+            }],
             razlozi: vec!["Ulje + filteri".into()],
             napravi_fakturu: faktura,
         }
@@ -337,14 +452,26 @@ mod testovi {
     async fn gotovina_sa_fakturom_je_placena_i_broj_raste() {
         let pool = baza().await;
         let vid = klijent_sa_vozilom(&pool).await;
-        let a = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
-        let b = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
+        let a = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true))
+            .await
+            .unwrap();
+        let b = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true))
+            .await
+            .unwrap();
         assert_eq!(a.broj_fakture.as_deref(), Some("001/2026"));
         assert_eq!(b.broj_fakture.as_deref(), Some("002/2026"));
         assert!(!a.ostaje_dug);
-        let status: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?").bind(a.faktura_id).fetch_one(&pool).await.unwrap();
+        let status: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?")
+            .bind(a.faktura_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(status, "placena");
-        let km: i64 = sqlx::query_scalar("SELECT km FROM vozilo WHERE id = ?").bind(vid).fetch_one(&pool).await.unwrap();
+        let km: i64 = sqlx::query_scalar("SELECT km FROM vozilo WHERE id = ?")
+            .bind(vid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(km, 200_000);
     }
 
@@ -353,17 +480,33 @@ mod testovi {
         let pool = baza().await;
         let vid = klijent_sa_vozilom(&pool).await;
         // ukupno = 25 + 4,5 × 14 = 88
-        let r = sacuvaj_servis_u(&pool, servis(vid, "djelimicno", 50.0, true)).await.unwrap();
+        let r = sacuvaj_servis_u(&pool, servis(vid, "djelimicno", 50.0, true))
+            .await
+            .unwrap();
         assert!(r.ostaje_dug);
-        let status: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?").bind(r.faktura_id).fetch_one(&pool).await.unwrap();
+        let status: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?")
+            .bind(r.faktura_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(status, "djelimicno");
-        let uplata: f64 = sqlx::query_scalar("SELECT SUM(iznos) FROM uplata WHERE servis_id = ?").bind(r.servis_id).fetch_one(&pool).await.unwrap();
+        let uplata: f64 = sqlx::query_scalar("SELECT SUM(iznos) FROM uplata WHERE servis_id = ?")
+            .bind(r.servis_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(uplata, 50.0);
 
         // Uplata veća od iznosa se ograniči na ukupno, i faktura je plaćena.
-        let r2 = sacuvaj_servis_u(&pool, servis(vid, "djelimicno", 500.0, true)).await.unwrap();
+        let r2 = sacuvaj_servis_u(&pool, servis(vid, "djelimicno", 500.0, true))
+            .await
+            .unwrap();
         assert!(!r2.ostaje_dug);
-        let status2: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?").bind(r2.faktura_id).fetch_one(&pool).await.unwrap();
+        let status2: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?")
+            .bind(r2.faktura_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(status2, "placena");
     }
 
@@ -371,10 +514,16 @@ mod testovi {
     async fn kasnije_bez_fakture_ostaje_dug() {
         let pool = baza().await;
         let vid = klijent_sa_vozilom(&pool).await;
-        let r = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, false)).await.unwrap();
+        let r = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, false))
+            .await
+            .unwrap();
         assert!(r.ostaje_dug);
         assert!(r.faktura_id.is_none());
-        let fid: Option<i64> = sqlx::query_scalar("SELECT faktura_id FROM servis WHERE id = ?").bind(r.servis_id).fetch_one(&pool).await.unwrap();
+        let fid: Option<i64> = sqlx::query_scalar("SELECT faktura_id FROM servis WHERE id = ?")
+            .bind(r.servis_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert!(fid.is_none());
     }
 
@@ -384,12 +533,18 @@ mod testovi {
         let vid = klijent_sa_vozilom(&pool).await;
         sqlx::query("INSERT INTO podsjetnik (vozilo_id, razlog, rok_datum) VALUES (?, 'Ulje + filteri', '2026-11-01')")
             .bind(vid).execute(&pool).await.unwrap();
-        let r = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, false)).await.unwrap();
+        let r = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, false))
+            .await
+            .unwrap();
         let otvoreni: Vec<(String, Option<i64>)> = sqlx::query_as("SELECT rok_datum, rok_km FROM podsjetnik WHERE vozilo_id = ? AND uradjen_servis_id IS NULL")
             .bind(vid).fetch_all(&pool).await.unwrap();
         assert_eq!(otvoreni, vec![("2027-11-26".to_string(), Some(210_000))]);
-        let zatvoren: i64 = sqlx::query_scalar("SELECT uradjen_servis_id FROM podsjetnik WHERE rok_datum = '2026-11-01'")
-            .fetch_one(&pool).await.unwrap();
+        let zatvoren: i64 = sqlx::query_scalar(
+            "SELECT uradjen_servis_id FROM podsjetnik WHERE rok_datum = '2026-11-01'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(zatvoren, r.servis_id);
     }
 
@@ -411,6 +566,34 @@ mod testovi {
         let vid = klijent_sa_vozilom(&pool).await;
         let mut s = servis(vid, "gotovina", 0.0, true);
         s.stavke.clear();
-        assert_eq!(sacuvaj_servis_u(&pool, s).await.unwrap_err(), "Dodajte barem jednu stavku.");
+        assert_eq!(
+            sacuvaj_servis_u(&pool, s).await.unwrap_err(),
+            "Dodajte barem jednu stavku."
+        );
+    }
+
+    #[tokio::test]
+    async fn oznaci_placenu_upisuje_ostatak() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        let r = sacuvaj_servis_u(&pool, servis(vid, "djelimicno", 30.0, true)).await.unwrap();
+        let fid = r.faktura_id.unwrap();
+        oznaci_placenu_u(&pool, fid, "2026-11-27").await.unwrap();
+        let uplaceno: f64 = sqlx::query_scalar("SELECT SUM(iznos) FROM uplata WHERE servis_id = ?")
+            .bind(r.servis_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(uplaceno, 88.0);
+        let status: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?")
+            .bind(fid).fetch_one(&pool).await.unwrap();
+        assert_eq!(status, "placena");
+    }
+
+    #[tokio::test]
+    async fn storno_jednom_i_ne_moze_se_platiti() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        let fid = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, true)).await.unwrap().faktura_id.unwrap();
+        storniraj_fakturu_u(&pool, fid).await.unwrap();
+        assert!(storniraj_fakturu_u(&pool, fid).await.is_err());
+        assert!(oznaci_placenu_u(&pool, fid, "2026-11-27").await.is_err());
     }
 }

@@ -162,7 +162,9 @@ export function NoviServis() {
       osvjezi();
       if (r.faktura_id) {
         toast(`Upisano u knjigu. Faktura ${r.broj_fakture} je spremna za štampu.`);
-        navigate(`/faktura/${r.faktura_id}`);
+        navigate(`/faktura/${r.faktura_id}`, {
+          state: { nazad: { labela: "Nazad na vozilo", put: `/vozilo/${vozilo.id}` } },
+        });
       } else {
         toast("Servis je upisan u servisnu knjigu." + (r.ostaje_dug ? " Dug je upisan kod klijenta." : ""));
         navigate(`/vozilo/${vozilo.id}`);
