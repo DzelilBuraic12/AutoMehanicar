@@ -1,0 +1,40 @@
+# Pravi Windows instalaciju (.msi i .exe) na GitHubovom Windows računaru.
+# Pokreće se ručno: GitHub → Actions → „Windows instalacija“ → Run workflow.
+# Gotovi fajlovi se preuzimaju na dnu stranice tog pokretanja (Artifacts).
+name: Windows instalacija
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - name: Testovi (Rust)
+        run: cargo test --lib --manifest-path src-tauri/Cargo.toml
+
+      - uses: tauri-apps/tauri-action@v0
+        with:
+          args: --bundles msi,nsis
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: servisna-knjiga-windows
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe

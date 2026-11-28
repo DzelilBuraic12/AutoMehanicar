@@ -1,10 +1,13 @@
 # Servisna knjiga — Autoservis Arnel
 
-Desktop aplikacija (Tauri 2 + React + TypeScript + SQLite) za vođenje klijenata, vozila, servisa, faktura, dugova i podsjetnika.
+Desktop aplikacija za mali autoservis: klijenti i vozila, servisna knjiga, fakture (bez PDV-a),
+dugovi i uplate, podsjetnici koga treba nazvati, šifarnik usluga i dijelova, lozinka i rezervne kopije.
 
-Dizajn i specifikacija: `~/Documents/dizajnovi/arnel/design_handoff_servisna_knjiga/` (`README.md` + `Servisna knjiga v3.dc.html`).
+**Tehnologija:** Tauri 2 (Rust) + React 19 + TypeScript + Vite, SQLite baza.
+**Dizajn i specifikacija:** `~/Documents/dizajnovi/arnel/design_handoff_servisna_knjiga/`
+(`README.md` + `Servisna knjiga v3.dc.html`).
 
-## Pokretanje
+## Pokretanje (razvoj)
 
 ```bash
 npm install
@@ -12,16 +15,51 @@ npm run tauri dev
 ```
 
 U razvoju se prazna baza automatski puni primjer-podacima iz prototipa (`src/data/seed.ts`).
-Baza na Macu: `~/Library/Application Support/ba.arnel.servisna-knjiga/knjiga.db` — obrišite je za svjež početak.
+U produkciji baza kreće prazna.
+
+## Testovi
+
+```bash
+cargo test --lib --manifest-path src-tauri/Cargo.toml
+```
+
+Testiraju snimanje servisa, fakture, uplate, storno, brisanje, cijene, lozinku i rezervne kopije.
+
+## Windows instalacija
+
+`.msi`/`.exe` se pravi na GitHubu: **Actions → „Windows instalacija“ → Run workflow**
+(`.github/workflows/windows-instalacija.yml`). Gotovi fajlovi su u „Artifacts“ tog pokretanja.
+
+## Gdje su podaci
+
+| | macOS | Windows |
+|---|---|---|
+| Baza | `~/Library/Application Support/ba.arnel.servisna-knjiga/knjiga.db` | `%APPDATA%\ba.arnel.servisna-knjiga\knjiga.db` |
+| Postavke | isti folder, `postavke.json` | isti folder, `postavke.json` |
+| Rezervne kopije (zadano) | `~/Documents/Servisna knjiga/Kopije` | `Dokumenti\Servisna knjiga\Kopije` |
+
+Kopija se pravi automatski pri pokretanju i zatvaranju; čuva se zadnjih 30.
 
 ## Struktura
 
 ```
 src/
-  app/         Shell, Sidebar
-  screens/     ekrani (Pregled, …)
-  components/  Ikona, Tablica (BiH registarska), …
-  data/        db.ts, upiti.ts (SQL), seed.ts, useUpit.ts, postavke.ts
-  lib/         format.ts, search.ts, rokovi.ts
-src-tauri/     Rust: shema baze (migracije) u src/lib.rs
+  app/         Shell (lozinka, zoom, kopija pri pokretanju), Sidebar (+ pretraga), Toast
+  screens/     Pregled, NoviServis, Faktura, ServisiFakture, Klijenti, Klijent, Vozilo,
+               Stavke, Obavijesti, Postavke, Prijava
+  components/  Tablica (BiH), FakturaA4, KnjigaUpisa, FormaKlijent, Tabovi, PoljaForme, Ikona
+  data/        db.ts, upiti.ts (SQL), komande.ts + sistem.ts (pozivi Rusta),
+               postavke.ts (store), seed.ts, useUpit.ts
+  lib/         format.ts (KM, km, datumi), search.ts (bez dijakritika), rokovi.ts (podsjetnici)
+src-tauri/src/
+  lib.rs       shema baze (migracije), registracija komandi, kopija pri zatvaranju
+  komande.rs   izmjene u transakcijama: servis, klijent, uplate, storno, brisanje, cijene
+  sistem.rs    lozinka (argon2), štampači, rezervne kopije
 ```
+
+## Poslovna pravila (ukratko)
+
+- Nema PDV-a; iznos = zbir stavki. Formati: `1.234,56 KM`, `188.950 km`, `DD.MM.YYYY`.
+- Izdana faktura se ne briše, samo stornira. Brojevi redom, od 001 svake godine.
+- Dug = neplaćena/djelimična faktura ili servis bez fakture „plaća kasnije“/„djelimično“, minus uplate.
+- Brisanje klijenta/vozila/stavke je „soft delete“ — historija ostaje.
