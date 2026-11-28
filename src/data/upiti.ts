@@ -1,7 +1,7 @@
 // SQL upiti koje koriste ekrani. Sve sume su bez PDV-a (firma nije u sistemu PDV-a).
 import { db } from "./db";
 import { danaIzmedju, grupaRoka, opisRoka, procijeniRok, type Grupa } from "../lib/rokovi";
-import { fmtDatum, isoDatum } from "../lib/format";
+import { fmtBrojFakture, fmtDatum, isoDatum } from "../lib/format";
 
 /** Servisi sa iznosom, uplatama i stanjem fakture (bez obrisanih). */
 const SERVIS_CTE = `
@@ -585,4 +585,14 @@ export async function dodajStavku(p: { naziv: string; vrsta: "rad" | "dio"; jm: 
 export async function obrisiStavku(id: number) {
   const d = await db();
   await d.execute("UPDATE stavka SET obrisan_at = datetime('now', 'localtime') WHERE id = $1", [id]);
+}
+
+/** Sljedeći broj fakture za ovu godinu (redom, od 001 svake godine). */
+export async function sljedeciBrojFakture(godina = new Date().getFullYear()): Promise<string> {
+  const d = await db();
+  const [r] = await d.select<{ broj: number }[]>(
+    "SELECT COALESCE(MAX(broj), 0) + 1 AS broj FROM faktura WHERE godina = $1",
+    [godina],
+  );
+  return fmtBrojFakture(r.broj, godina);
 }

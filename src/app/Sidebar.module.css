@@ -90,3 +90,4 @@
   cursor: pointer;
 }
 .zakljucaj:hover { background: var(--nav-hover); color: var(--tekst); }
+.rezultat:hover { background: #f5ecdf !important; }

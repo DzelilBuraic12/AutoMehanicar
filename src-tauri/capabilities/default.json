@@ -11,6 +11,8 @@
     "sql:default",
     "sql:allow-execute",
     "store:default",
-    "core:webview:allow-print"
+    "core:webview:allow-print",
+    "dialog:default",
+    "core:webview:allow-set-webview-zoom"
   ]
 }

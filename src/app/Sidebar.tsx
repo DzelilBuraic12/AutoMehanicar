@@ -1,5 +1,10 @@
+import { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { Ikona, type ImeIkone } from "../components/Ikona";
+import { Tablica } from "../components/Tablica";
+import { listaKlijenata, vozilaZaIzbor } from "../data/upiti";
+import { useUpit } from "../data/useUpit";
+import { normalizuj, odgovaraVozilu, samoCifre } from "../lib/search";
 import s from "./Sidebar.module.css";
 
 const NAV: { put: string; labela: string; ikona: ImeIkone }[] = [
@@ -28,11 +33,7 @@ export function Sidebar({ trebaNazvati, lozinkaUkljucena, onZakljucaj }: Props) 
         <img src="/assets/logo-svijetli.png" alt="Autoservis Arnel" />
       </button>
 
-      {/* TODO: dropdown sa rezultatima (vozila, pa klijenti) — 430px */}
-      <div className={s.pretraga}>
-        <Ikona ime="search" velicina={18} style={{ position: "absolute", left: 12, top: 11, color: "var(--labela)" }} />
-        <input placeholder="Registracija, ime ili telefon" />
-      </div>
+      <GlobalnaPretraga />
 
       <nav className={s.nav}>
         {NAV.map((n) => (
@@ -58,5 +59,96 @@ export function Sidebar({ trebaNazvati, lozinkaUkljucena, onZakljucaj }: Props) 
         </button>
       )}
     </aside>
+  );
+}
+
+/** Pretraga po registraciji, imenu ili telefonu — dropdown 430px: vozila, pa klijenti. */
+function GlobalnaPretraga() {
+  const navigate = useNavigate();
+  const [q, setQ] = useState("");
+  const [otvoreno, setOtvoreno] = useState(false);
+  const { podaci: vozila = [] } = useUpit(vozilaZaIzbor);
+  const { podaci: klijenti = [] } = useUpit(listaKlijenata);
+
+  const t = q.trim();
+  const qn = normalizuj(t);
+  const qCifre = samoCifre(t);
+  const v = t ? vozila.filter((x) => odgovaraVozilu(x, t)).slice(0, 5) : [];
+  const k = t
+    ? klijenti
+        .filter((x) => normalizuj(x.ime).includes(qn) || (qCifre.length >= 3 && samoCifre(x.telefon).includes(qCifre)))
+        .slice(0, 5)
+    : [];
+
+  function idi(put: string) {
+    setQ("");
+    setOtvoreno(false);
+    navigate(put);
+  }
+
+  const red = { display: "flex", alignItems: "center", gap: 12, padding: "6px 10px", border: "none", borderRadius: 6, background: "transparent", textAlign: "left", cursor: "pointer", color: "var(--tekst)", fontSize: 15 } as const;
+
+  return (
+    <div className={s.pretraga}>
+      <Ikona ime="search" velicina={18} style={{ position: "absolute", left: 12, top: 11, color: "var(--labela)" }} />
+      <input
+        value={q}
+        onChange={(e) => { setQ(e.target.value); setOtvoreno(true); }}
+        onFocus={() => setOtvoreno(true)}
+        onBlur={() => setOtvoreno(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") { setQ(""); (e.target as HTMLInputElement).blur(); }
+          if (e.key === "Enter") {
+            if (v[0]) idi(`/vozilo/${v[0].id}`);
+            else if (k[0]) idi(`/klijent/${k[0].id}`);
+          }
+        }}
+        placeholder="Registracija, ime ili telefon"
+        aria-label="Pretraga"
+      />
+      {otvoreno && t && (
+        <div
+          style={{
+            position: "absolute",
+            top: 46,
+            left: 0,
+            width: 430,
+            zIndex: 40,
+            background: "var(--kartica)",
+            border: "1px solid var(--ivica-dugme)",
+            borderRadius: 10,
+            boxShadow: "var(--sjena-dropdown)",
+            padding: 6,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          {v.map((x) => (
+            <button key={`v${x.id}`} className={s.rezultat} style={{ ...red, minHeight: 46 }} onMouseDown={() => idi(`/vozilo/${x.id}`)}>
+              <Tablica reg={x.registracija} />
+              <span style={{ flex: 1, minWidth: 0 }}>{x.model}</span>
+              <span style={{ color: "var(--prigusen)", fontSize: 14 }}>{x.ime}</span>
+            </button>
+          ))}
+          {v.length > 0 && k.length > 0 && <div style={{ height: 1, background: "var(--ivica)", margin: "4px 6px" }} />}
+          {k.map((x) => (
+            <button
+              key={`k${x.id}`}
+              className={s.rezultat}
+              style={{ ...red, minHeight: 44, justifyContent: "space-between" }}
+              onMouseDown={() => idi(`/klijent/${x.id}`)}
+            >
+              <span style={{ fontWeight: 600 }}>{x.ime}</span>
+              <span style={{ color: "var(--prigusen)" }}>{x.telefon}</span>
+            </button>
+          ))}
+          {v.length === 0 && k.length === 0 && (
+            <div style={{ padding: "12px 10px", color: "var(--prigusen)" }}>
+              Ništa za „{t}“. Probajte samo brojeve registracije.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

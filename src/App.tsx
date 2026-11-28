@@ -5,10 +5,10 @@ import { Klijent } from "./screens/Klijent";
 import { Klijenti } from "./screens/Klijenti";
 import { NoviServis } from "./screens/NoviServis";
 import { Obavijesti } from "./screens/Obavijesti";
+import { Postavke } from "./screens/Postavke";
 import { Pregled } from "./screens/Pregled";
 import { ServisiFakture } from "./screens/ServisiFakture";
 import { Stavke } from "./screens/Stavke";
-import { UIzradi } from "./screens/UIzradi";
 import { Vozilo } from "./screens/Vozilo";
 
 export default function App() {
@@ -25,7 +25,7 @@ export default function App() {
           <Route path="vozilo/:id" element={<Vozilo />} />
           <Route path="stavke" element={<Stavke />} />
           <Route path="obavijesti" element={<Obavijesti />} />
-          <Route path="postavke" element={<UIzradi naslov="Postavke" />} />
+          <Route path="postavke" element={<Postavke />} />
         </Route>
       </Routes>
     </HashRouter>

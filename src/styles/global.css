@@ -164,3 +164,7 @@ h2 {
     print-color-adjust: exact;
   }
 }
+
+/* Sadržaj koji se vidi samo pri štampi (npr. probna stranica) */
+.samo-stampa { display: none !important; }
+@media print { .samo-stampa { display: flex !important; } }

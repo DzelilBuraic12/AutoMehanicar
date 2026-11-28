@@ -14,7 +14,7 @@ fn greska(e: impl std::fmt::Display) -> String {
     format!("Greška u bazi: {e}")
 }
 
-async fn bazen(app: &AppHandle) -> Rezultat<Pool<Sqlite>> {
+pub async fn bazen(app: &AppHandle) -> Rezultat<Pool<Sqlite>> {
     let instance = app.state::<DbInstances>();
     let mapa = instance.0.read().await;
     match mapa.get(DB_URL) {
@@ -445,11 +445,19 @@ pub struct UpisanaUplata {
 /// Upisuje uplate (jedna ili više, npr. „Platio sve“ za klijenta) u jednoj transakciji.
 /// Uplata se ograniči na ostatak; faktura dobije status djelimično/plaćena.
 #[tauri::command]
-pub async fn upisi_uplate(app: AppHandle, uplate: Vec<UplataUlaz>, datum: String) -> Rezultat<Vec<UpisanaUplata>> {
+pub async fn upisi_uplate(
+    app: AppHandle,
+    uplate: Vec<UplataUlaz>,
+    datum: String,
+) -> Rezultat<Vec<UpisanaUplata>> {
     upisi_uplate_u(&bazen(&app).await?, uplate, &datum).await
 }
 
-pub async fn upisi_uplate_u(pool: &Pool<Sqlite>, uplate: Vec<UplataUlaz>, datum: &str) -> Rezultat<Vec<UpisanaUplata>> {
+pub async fn upisi_uplate_u(
+    pool: &Pool<Sqlite>,
+    uplate: Vec<UplataUlaz>,
+    datum: &str,
+) -> Rezultat<Vec<UpisanaUplata>> {
     let mut tx = pool.begin().await.map_err(greska)?;
     let mut rez = Vec::new();
     for u in uplate {
@@ -482,7 +490,11 @@ pub async fn upisi_uplate_u(pool: &Pool<Sqlite>, uplate: Vec<UplataUlaz>, datum:
             .map_err(greska)?;
         let novi_ostatak = ((ostatak - placa) * 100.0).round() / 100.0;
         if let Some(fid) = faktura_id {
-            let st = if novi_ostatak <= 0.005 { "placena" } else { "djelimicno" };
+            let st = if novi_ostatak <= 0.005 {
+                "placena"
+            } else {
+                "djelimicno"
+            };
             sqlx::query("UPDATE faktura SET status = ? WHERE id = ?")
                 .bind(st)
                 .bind(fid)
@@ -490,7 +502,11 @@ pub async fn upisi_uplate_u(pool: &Pool<Sqlite>, uplate: Vec<UplataUlaz>, datum:
                 .await
                 .map_err(greska)?;
         }
-        rez.push(UpisanaUplata { servis_id: u.servis_id, uplaceno: placa, ostatak: novi_ostatak.max(0.0) });
+        rez.push(UpisanaUplata {
+            servis_id: u.servis_id,
+            uplaceno: placa,
+            ostatak: novi_ostatak.max(0.0),
+        });
     }
     tx.commit().await.map_err(greska)?;
     Ok(rez)
@@ -512,7 +528,10 @@ pub async fn sacuvaj_cijene(app: AppHandle, cijene: Vec<NovaCijena>) -> Rezultat
 }
 
 pub async fn sacuvaj_cijene_u(pool: &Pool<Sqlite>, cijene: Vec<NovaCijena>) -> Rezultat<()> {
-    if cijene.iter().any(|c| !c.cijena.is_finite() || c.cijena < 0.0) {
+    if cijene
+        .iter()
+        .any(|c| !c.cijena.is_finite() || c.cijena < 0.0)
+    {
         return Err("Cijena ne može biti negativna.".into());
     }
     let mut tx = pool.begin().await.map_err(greska)?;
@@ -737,14 +756,22 @@ mod testovi {
     async fn oznaci_placenu_upisuje_ostatak() {
         let pool = baza().await;
         let vid = klijent_sa_vozilom(&pool).await;
-        let r = sacuvaj_servis_u(&pool, servis(vid, "djelimicno", 30.0, true)).await.unwrap();
+        let r = sacuvaj_servis_u(&pool, servis(vid, "djelimicno", 30.0, true))
+            .await
+            .unwrap();
         let fid = r.faktura_id.unwrap();
         oznaci_placenu_u(&pool, fid, "2026-11-27").await.unwrap();
         let uplaceno: f64 = sqlx::query_scalar("SELECT SUM(iznos) FROM uplata WHERE servis_id = ?")
-            .bind(r.servis_id).fetch_one(&pool).await.unwrap();
+            .bind(r.servis_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(uplaceno, 88.0);
         let status: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?")
-            .bind(fid).fetch_one(&pool).await.unwrap();
+            .bind(fid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(status, "placena");
     }
 
@@ -752,7 +779,11 @@ mod testovi {
     async fn storno_jednom_i_ne_moze_se_platiti() {
         let pool = baza().await;
         let vid = klijent_sa_vozilom(&pool).await;
-        let fid = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, true)).await.unwrap().faktura_id.unwrap();
+        let fid = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, true))
+            .await
+            .unwrap()
+            .faktura_id
+            .unwrap();
         storniraj_fakturu_u(&pool, fid).await.unwrap();
         assert!(storniraj_fakturu_u(&pool, fid).await.is_err());
         assert!(oznaci_placenu_u(&pool, fid, "2026-11-27").await.is_err());
@@ -762,12 +793,27 @@ mod testovi {
     async fn brisanje_klijenta_brise_vozila_a_servisi_ostaju() {
         let pool = baza().await;
         let vid = klijent_sa_vozilom(&pool).await;
-        sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
-        let kid: i64 = sqlx::query_scalar("SELECT klijent_id FROM vozilo WHERE id = ?").bind(vid).fetch_one(&pool).await.unwrap();
+        sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true))
+            .await
+            .unwrap();
+        let kid: i64 = sqlx::query_scalar("SELECT klijent_id FROM vozilo WHERE id = ?")
+            .bind(vid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         obrisi_klijenta_u(&pool, kid).await.unwrap();
-        let obrisano: Option<String> = sqlx::query_scalar("SELECT obrisan_at FROM vozilo WHERE id = ?").bind(vid).fetch_one(&pool).await.unwrap();
+        let obrisano: Option<String> =
+            sqlx::query_scalar("SELECT obrisan_at FROM vozilo WHERE id = ?")
+                .bind(vid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert!(obrisano.is_some());
-        let servisa: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM servis WHERE obrisan_at IS NULL").fetch_one(&pool).await.unwrap();
+        let servisa: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM servis WHERE obrisan_at IS NULL")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(servisa, 1);
         assert!(obrisi_klijenta_u(&pool, kid).await.is_err());
     }
@@ -776,13 +822,20 @@ mod testovi {
     async fn upis_sa_fakturom_se_ne_brise_bez_fakture_se_brise() {
         let pool = baza().await;
         let vid = klijent_sa_vozilom(&pool).await;
-        let sa = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
+        let sa = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true))
+            .await
+            .unwrap();
         assert!(obrisi_upis_u(&pool, sa.servis_id).await.is_err());
-        let bez = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, false)).await.unwrap();
+        let bez = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, false))
+            .await
+            .unwrap();
         obrisi_upis_u(&pool, bez.servis_id).await.unwrap();
         // podsjetnik koji je zatvorio drugi upis ponovo je otvoren
-        let otvorenih: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podsjetnik WHERE uradjen_servis_id IS NULL")
-            .fetch_one(&pool).await.unwrap();
+        let otvorenih: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM podsjetnik WHERE uradjen_servis_id IS NULL")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(otvorenih, 2);
     }
 
@@ -791,28 +844,74 @@ mod testovi {
         let pool = baza().await;
         let vid = klijent_sa_vozilom(&pool).await;
         // 88 KM, plaća kasnije, sa fakturom
-        let a = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, true)).await.unwrap();
+        let a = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, true))
+            .await
+            .unwrap();
         // i jedan bez fakture
-        let b = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, false)).await.unwrap();
+        let b = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, false))
+            .await
+            .unwrap();
 
-        let r = upisi_uplate_u(&pool, vec![UplataUlaz { servis_id: a.servis_id, iznos: Some(30.0) }], "2026-11-28").await.unwrap();
+        let r = upisi_uplate_u(
+            &pool,
+            vec![UplataUlaz {
+                servis_id: a.servis_id,
+                iznos: Some(30.0),
+            }],
+            "2026-11-28",
+        )
+        .await
+        .unwrap();
         assert_eq!(r[0].ostatak, 58.0);
-        let st: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?").bind(a.faktura_id).fetch_one(&pool).await.unwrap();
+        let st: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?")
+            .bind(a.faktura_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(st, "djelimicno");
 
         // „Platio sve“ za klijenta: oba servisa, uplata veća od ostatka se ograniči
         let r = upisi_uplate_u(
             &pool,
-            vec![UplataUlaz { servis_id: a.servis_id, iznos: None }, UplataUlaz { servis_id: b.servis_id, iznos: Some(1000.0) }],
+            vec![
+                UplataUlaz {
+                    servis_id: a.servis_id,
+                    iznos: None,
+                },
+                UplataUlaz {
+                    servis_id: b.servis_id,
+                    iznos: Some(1000.0),
+                },
+            ],
             "2026-11-28",
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(r[0].uplaceno, 58.0);
         assert_eq!(r[1].uplaceno, 88.0);
-        let st: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?").bind(a.faktura_id).fetch_one(&pool).await.unwrap();
+        let st: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?")
+            .bind(a.faktura_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(st, "placena");
         // ništa više nije dug → nova uplata se odbija i ništa se ne upisuje
-        assert!(upisi_uplate_u(&pool, vec![UplataUlaz { servis_id: b.servis_id, iznos: None }], "2026-11-28").await.is_err());
-        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM uplata").fetch_one(&pool).await.unwrap();
+        assert!(
+            upisi_uplate_u(
+                &pool,
+                vec![UplataUlaz {
+                    servis_id: b.servis_id,
+                    iznos: None
+                }],
+                "2026-11-28"
+            )
+            .await
+            .is_err()
+        );
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM uplata")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(n, 3);
     }
 
@@ -825,12 +924,38 @@ mod testovi {
         let mut s = servis(vid, "gotovina", 0.0, true);
         s.stavke[0].stavka_id = Some(1);
         let r = sacuvaj_servis_u(&pool, s).await.unwrap();
-        sacuvaj_cijene_u(&pool, vec![NovaCijena { stavka_id: 1, cijena: 30.004 }]).await.unwrap();
-        let nova: f64 = sqlx::query_scalar("SELECT cijena FROM stavka WHERE id = 1").fetch_one(&pool).await.unwrap();
+        sacuvaj_cijene_u(
+            &pool,
+            vec![NovaCijena {
+                stavka_id: 1,
+                cijena: 30.004,
+            }],
+        )
+        .await
+        .unwrap();
+        let nova: f64 = sqlx::query_scalar("SELECT cijena FROM stavka WHERE id = 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(nova, 30.0);
-        let stara: f64 = sqlx::query_scalar("SELECT cijena FROM servis_stavka WHERE servis_id = ? AND stavka_id = 1")
-            .bind(r.servis_id).fetch_one(&pool).await.unwrap();
+        let stara: f64 = sqlx::query_scalar(
+            "SELECT cijena FROM servis_stavka WHERE servis_id = ? AND stavka_id = 1",
+        )
+        .bind(r.servis_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(stara, 25.0);
-        assert!(sacuvaj_cijene_u(&pool, vec![NovaCijena { stavka_id: 1, cijena: -1.0 }]).await.is_err());
+        assert!(
+            sacuvaj_cijene_u(
+                &pool,
+                vec![NovaCijena {
+                    stavka_id: 1,
+                    cijena: -1.0
+                }]
+            )
+            .await
+            .is_err()
+        );
     }
 }

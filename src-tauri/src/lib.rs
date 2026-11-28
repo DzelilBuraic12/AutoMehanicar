@@ -1,3 +1,4 @@
+use tauri::Manager;
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 /// Shema baze — prema README (design_handoff_servisna_knjiga v3, „Model podataka“).
@@ -107,6 +108,7 @@ ALTER TABLE stavka ADD COLUMN zadana_kolicina REAL NOT NULL DEFAULT 1;
 "#;
 
 mod komande;
+mod sistem;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -126,6 +128,7 @@ pub fn run() {
     ];
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(
@@ -141,8 +144,21 @@ pub fn run() {
             komande::obrisi_klijenta,
             komande::obrisi_upis,
             komande::upisi_uplate,
-            komande::sacuvaj_cijene
+            komande::sacuvaj_cijene,
+            sistem::hash_lozinke,
+            sistem::provjeri_lozinku,
+            sistem::lista_stampaca,
+            sistem::zadani_folder_kopija,
+            sistem::napravi_kopiju,
+            sistem::lista_kopija,
+            sistem::vrati_kopiju
         ])
+        // Automatska rezervna kopija pri zatvaranju prozora.
+        .on_window_event(|prozor, dogadjaj| {
+            if let tauri::WindowEvent::CloseRequested { .. } = dogadjaj {
+                sistem::kopija_pri_zatvaranju(prozor.app_handle());
+            }
+        })
         .run(tauri::generate_context!())
         .expect("greška pri pokretanju aplikacije");
 }
