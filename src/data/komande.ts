@@ -44,3 +44,6 @@ export const obrisiUpis = (servisId: number) => invoke<void>("obrisi_upis", { se
 /** Uplata duga; iznos null = platio cijeli ostatak. Više servisa odjednom = „Platio sve“. */
 export const upisiUplate = (uplate: { servis_id: number; iznos: number | null }[], datum: string) =>
   invoke<{ servis_id: number; uplaceno: number; ostatak: number }[]>("upisi_uplate", { uplate, datum });
+
+export const sacuvajCijene = (cijene: { stavka_id: number; cijena: number }[]) =>
+  invoke<void>("sacuvaj_cijene", { cijene });

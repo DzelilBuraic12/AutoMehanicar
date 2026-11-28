@@ -496,6 +496,37 @@ pub async fn upisi_uplate_u(pool: &Pool<Sqlite>, uplate: Vec<UplataUlaz>, datum:
     Ok(rez)
 }
 
+// ───────────── Šifarnik: cijene ─────────────
+
+#[derive(Deserialize)]
+pub struct NovaCijena {
+    pub stavka_id: i64,
+    pub cijena: f64,
+}
+
+/// Sačuvaj sve promijenjene cijene odjednom (ili nijednu). Važe samo za nove servise —
+/// stari servisi i fakture imaju svoju cijenu upisanu u servis_stavka.
+#[tauri::command]
+pub async fn sacuvaj_cijene(app: AppHandle, cijene: Vec<NovaCijena>) -> Rezultat<()> {
+    sacuvaj_cijene_u(&bazen(&app).await?, cijene).await
+}
+
+pub async fn sacuvaj_cijene_u(pool: &Pool<Sqlite>, cijene: Vec<NovaCijena>) -> Rezultat<()> {
+    if cijene.iter().any(|c| !c.cijena.is_finite() || c.cijena < 0.0) {
+        return Err("Cijena ne može biti negativna.".into());
+    }
+    let mut tx = pool.begin().await.map_err(greska)?;
+    for c in &cijene {
+        sqlx::query("UPDATE stavka SET cijena = ? WHERE id = ?")
+            .bind((c.cijena * 100.0).round() / 100.0)
+            .bind(c.stavka_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(greska)?;
+    }
+    tx.commit().await.map_err(greska)
+}
+
 #[cfg(test)]
 mod testovi {
     use super::*;
@@ -783,5 +814,23 @@ mod testovi {
         assert!(upisi_uplate_u(&pool, vec![UplataUlaz { servis_id: b.servis_id, iznos: None }], "2026-11-28").await.is_err());
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM uplata").fetch_one(&pool).await.unwrap();
         assert_eq!(n, 3);
+    }
+
+    #[tokio::test]
+    async fn cijene_se_cuvaju_a_stari_servis_ne_mijenja() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        sqlx::query("INSERT INTO stavka (id, sifra, naziv, vrsta, jm, cijena) VALUES (1, '001', 'Zamjena ulja', 'rad', 'usl.', 25)")
+            .execute(&pool).await.unwrap();
+        let mut s = servis(vid, "gotovina", 0.0, true);
+        s.stavke[0].stavka_id = Some(1);
+        let r = sacuvaj_servis_u(&pool, s).await.unwrap();
+        sacuvaj_cijene_u(&pool, vec![NovaCijena { stavka_id: 1, cijena: 30.004 }]).await.unwrap();
+        let nova: f64 = sqlx::query_scalar("SELECT cijena FROM stavka WHERE id = 1").fetch_one(&pool).await.unwrap();
+        assert_eq!(nova, 30.0);
+        let stara: f64 = sqlx::query_scalar("SELECT cijena FROM servis_stavka WHERE servis_id = ? AND stavka_id = 1")
+            .bind(r.servis_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(stara, 25.0);
+        assert!(sacuvaj_cijene_u(&pool, vec![NovaCijena { stavka_id: 1, cijena: -1.0 }]).await.is_err());
     }
 }

@@ -5,13 +5,13 @@ import { Tablica } from "../components/Tablica";
 import { usePostavke } from "../data/postavke";
 import {
   IZBORI_POZIVA,
+  labelaPoziva,
   podsjetnici,
   statistikaPregleda,
   upisiPoziv,
   zadnjiServisi,
   type Poziv,
   type RezultatPoziva,
-  type StanjePoziva,
 } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtDatum, fmtDugiDatum, fmtKM, fmtKm, fmtMjesec } from "../lib/format";
@@ -20,15 +20,6 @@ import s from "./Pregled.module.css";
 const CRVENO = "var(--crveno)";
 const ZELENO = "var(--zeleno)";
 
-function labelaRezultata(r: StanjePoziva): string {
-  if (r === "uradjeno") return "Urađeno danas";
-  if (r === "mjesec") {
-    const d = new Date();
-    d.setDate(d.getDate() + 30);
-    return `Zvati opet ${fmtDatum(d).slice(0, 6)}`;
-  }
-  return { dolazi: "Dolazi na servis", netreba: "Ne treba mu", nije: "Nije se javio" }[r];
-}
 
 function naslovPoziva(preostalo: number) {
   if (preostalo === 0) return "Svi su nazvani. Dobar posao.";
@@ -205,7 +196,7 @@ function RedPoziva({ p }: { p: Poziv }) {
             <div className={s.gotovo}>
               <span className={s.gotovoLabela}>
                 <Ikona ime="check" velicina={15} />
-                {labelaRezultata(p.rezultat)}
+                {labelaPoziva(p.rezultat, p.datumPoziva)}
               </span>
               {p.rezultat !== "uradjeno" && (
                 <button className={s.ponisti} onClick={() => upisi(null)}>Poništi</button>

@@ -4,8 +4,10 @@ import { Faktura } from "./screens/Faktura";
 import { Klijent } from "./screens/Klijent";
 import { Klijenti } from "./screens/Klijenti";
 import { NoviServis } from "./screens/NoviServis";
+import { Obavijesti } from "./screens/Obavijesti";
 import { Pregled } from "./screens/Pregled";
 import { ServisiFakture } from "./screens/ServisiFakture";
+import { Stavke } from "./screens/Stavke";
 import { UIzradi } from "./screens/UIzradi";
 import { Vozilo } from "./screens/Vozilo";
 
@@ -21,8 +23,8 @@ export default function App() {
           <Route path="klijenti" element={<Klijenti />} />
           <Route path="klijent/:id" element={<Klijent />} />
           <Route path="vozilo/:id" element={<Vozilo />} />
-          <Route path="stavke" element={<UIzradi naslov="Stavke i cijene" />} />
-          <Route path="obavijesti" element={<UIzradi naslov="Obavijesti" />} />
+          <Route path="stavke" element={<Stavke />} />
+          <Route path="obavijesti" element={<Obavijesti />} />
           <Route path="postavke" element={<UIzradi naslov="Postavke" />} />
         </Route>
       </Routes>

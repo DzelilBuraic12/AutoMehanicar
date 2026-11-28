@@ -1,7 +1,7 @@
 // SQL upiti koje koriste ekrani. Sve sume su bez PDV-a (firma nije u sistemu PDV-a).
 import { db } from "./db";
 import { danaIzmedju, grupaRoka, opisRoka, procijeniRok, type Grupa } from "../lib/rokovi";
-import { isoDatum } from "../lib/format";
+import { fmtDatum, isoDatum } from "../lib/format";
 
 /** Servisi sa iznosom, uplatama i stanjem fakture (bez obrisanih). */
 const SERVIS_CTE = `
@@ -102,6 +102,7 @@ export type Poziv = {
   grupa: Grupa;
   opisRoka: string;
   rezultat: StanjePoziva | null;
+  datumPoziva: string | null;
   /** Poziv obavljen (ili servis urađen) danas — red se prikazuje zatamnjen sa „Poništi“. */
   nazvanDanas: boolean;
   klijent_id: number;
@@ -143,7 +144,12 @@ function pozivJosVazi(rezultat: RezultatPoziva, datumPoziva: string, danas: Date
 }
 
 /** Svi aktivni podsjetnici sa izračunatim rokom i grupom (za Pregled, Obavijesti i bedž). */
-export async function podsjetnici(danaPrije: number, danas = new Date()): Promise<Poziv[]> {
+export async function podsjetnici(
+  danaPrije: number,
+  danas = new Date(),
+  /** Obavijesti: prikaži i one gdje je poziv od ranije još važeći (sa rezultatom). */
+  ukljuciPozvane = false,
+): Promise<Poziv[]> {
   const d = await db();
   const redovi = await d.select<RedPodsjetnika[]>(`
     SELECT p.id, p.razlog, p.rok_datum, p.rok_km, p.rezultat_poziva, p.datum_poziva,
@@ -171,8 +177,10 @@ export async function podsjetnici(danaPrije: number, danas = new Date()): Promis
     };
     const uradjenDanas = r.uradjen_datum === danasIso;
     const nazvanDanas = uradjenDanas || (!!r.rezultat_poziva && r.datum_poziva === danasIso);
-    if (!uradjenDanas && r.rezultat_poziva && r.datum_poziva && !nazvanDanas && pozivJosVazi(r.rezultat_poziva, r.datum_poziva, danas))
-      continue;
+    const pozivVazi =
+      !uradjenDanas && !!r.rezultat_poziva && !!r.datum_poziva && !nazvanDanas &&
+      pozivJosVazi(r.rezultat_poziva, r.datum_poziva, danas);
+    if (pozivVazi && !ukljuciPozvane) continue;
     // Urađen podsjetnik ostaje na listi samo danas (zatamnjen) — i to ako je bio za zvanje.
     const { datum } = procijeniRok(ulaz);
     const dana = datum ? danaIzmedju(danas, datum) : null;
@@ -181,8 +189,9 @@ export async function podsjetnici(danaPrije: number, danas = new Date()): Promis
       razlog: r.razlog,
       grupa: grupaRoka(dana, danaPrije),
       opisRoka: opisRoka(ulaz, danas),
-      rezultat: uradjenDanas ? "uradjeno" : nazvanDanas ? r.rezultat_poziva : null,
+      rezultat: uradjenDanas ? "uradjeno" : nazvanDanas || pozivVazi ? r.rezultat_poziva : null,
       nazvanDanas,
+      datumPoziva: r.datum_poziva,
       klijent_id: r.klijent_id,
       ime: r.ime,
       telefon: r.telefon,
@@ -196,6 +205,17 @@ export async function podsjetnici(danaPrije: number, danas = new Date()): Promis
   }
   rez.sort((a, b) => a._dana - b._dana);
   return rez.map(({ _dana, ...p }) => p);
+}
+
+/** Tekst rezultata poziva: „Dolazi na servis“, „Zvati opet 27.12.“, „Urađeno danas“ … */
+export function labelaPoziva(r: StanjePoziva, datumPoziva?: string | null): string {
+  if (r === "uradjeno") return "Urađeno danas";
+  if (r === "mjesec") {
+    const d = datumPoziva ? new Date(datumPoziva + "T00:00:00") : new Date();
+    d.setDate(d.getDate() + 30);
+    return `Zvati opet ${fmtDatum(d).slice(0, 6)}`;
+  }
+  return { dolazi: "Dolazi na servis", netreba: "Ne treba mu", nije: "Nije se javio" }[r];
 }
 
 export async function upisiPoziv(podsjetnikId: number, rezultat: RezultatPoziva | null) {
@@ -543,4 +563,26 @@ export async function sviServisi(): Promise<ServisURedu[]> {
   return redovi.map((r) =>
     r.f_status === "neplacena" && r.uplaceno > 0.005 ? { ...r, f_status: "djelimicno" as const } : r,
   );
+}
+
+// ───────────── Stavke i cijene ─────────────
+
+/**
+ * Nova stavka šifarnika. Šifra se dodjeljuje sama: rad 001–099, dijelovi 101 i dalje
+ * (sljedeća iza najveće postojeće, i obrisane se broje da se šifra nikad ne ponovi).
+ */
+export async function dodajStavku(p: { naziv: string; vrsta: "rad" | "dio"; jm: string; cijena: number }) {
+  const d = await db();
+  const [od, doo] = p.vrsta === "rad" ? [1, 100] : [101, 100000];
+  await d.execute(
+    `INSERT INTO stavka (sifra, naziv, vrsta, jm, cijena)
+     SELECT printf('%03d', COALESCE(MAX(CAST(sifra AS INTEGER)), $5 - 1) + 1), $1, $2, $3, $4
+     FROM stavka WHERE CAST(sifra AS INTEGER) BETWEEN $5 AND $6`,
+    [p.naziv.trim(), p.vrsta, p.jm.trim() || (p.vrsta === "dio" ? "kom" : "usl."), p.cijena, od, doo - 1],
+  );
+}
+
+export async function obrisiStavku(id: number) {
+  const d = await db();
+  await d.execute("UPDATE stavka SET obrisan_at = datetime('now', 'localtime') WHERE id = $1", [id]);
 }
