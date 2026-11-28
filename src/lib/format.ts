@@ -61,3 +61,11 @@ export function dodajMjesece(iso: string, mjeseci: number): string {
   d.setMonth(d.getMonth() + mjeseci);
   return isoDatum(d);
 }
+
+/** Bosanska množina: mnozina(1,"vozilo","vozila","vozila"), 2–4 → drugi oblik, inače treći (11–14 → treći). */
+export function mnozina(n: number, jedan: string, dvaDoCetiri: string, pet: string): string {
+  const d = n % 10, s = n % 100;
+  if (d === 1 && s !== 11) return jedan;
+  if (d >= 2 && d <= 4 && (s < 12 || s > 14)) return dvaDoCetiri;
+  return pet;
+}

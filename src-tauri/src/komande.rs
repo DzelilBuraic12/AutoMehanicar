@@ -366,6 +366,66 @@ pub async fn storniraj_fakturu_u(pool: &Pool<Sqlite>, faktura_id: i64) -> Rezult
     Ok(())
 }
 
+// ───────────── Brisanje (soft delete — historija ostaje) ─────────────
+
+/// Briše klijenta i sva njegova vozila iz spiskova. Servisi i fakture ostaju u historiji.
+#[tauri::command]
+pub async fn obrisi_klijenta(app: AppHandle, klijent_id: i64) -> Rezultat<()> {
+    obrisi_klijenta_u(&bazen(&app).await?, klijent_id).await
+}
+
+pub async fn obrisi_klijenta_u(pool: &Pool<Sqlite>, klijent_id: i64) -> Rezultat<()> {
+    let mut tx = pool.begin().await.map_err(greska)?;
+    let n = sqlx::query(
+        "UPDATE klijent SET obrisan_at = datetime('now', 'localtime') WHERE id = ? AND obrisan_at IS NULL",
+    )
+    .bind(klijent_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(greska)?
+    .rows_affected();
+    if n == 0 {
+        return Err("Klijent nije pronađen.".into());
+    }
+    sqlx::query(
+        "UPDATE vozilo SET obrisan_at = datetime('now', 'localtime') WHERE klijent_id = ? AND obrisan_at IS NULL",
+    )
+    .bind(klijent_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(greska)?;
+    tx.commit().await.map_err(greska)
+}
+
+/// Briše upis iz servisne knjige — samo ako nema fakturu (izdana faktura se samo stornira).
+/// Podsjetnici koje je taj servis zatvorio ponovo su otvoreni.
+#[tauri::command]
+pub async fn obrisi_upis(app: AppHandle, servis_id: i64) -> Rezultat<()> {
+    obrisi_upis_u(&bazen(&app).await?, servis_id).await
+}
+
+pub async fn obrisi_upis_u(pool: &Pool<Sqlite>, servis_id: i64) -> Rezultat<()> {
+    let mut tx = pool.begin().await.map_err(greska)?;
+    let n = sqlx::query(
+        "UPDATE servis SET obrisan_at = datetime('now', 'localtime')
+         WHERE id = ? AND faktura_id IS NULL AND obrisan_at IS NULL",
+    )
+    .bind(servis_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(greska)?
+    .rows_affected();
+    if n == 0 {
+        return Err("Upis sa fakturom se ne može obrisati — fakturu možete stornirati.".into());
+    }
+    sqlx::query("UPDATE podsjetnik SET uradjen_servis_id = NULL WHERE uradjen_servis_id = ?")
+        .bind(servis_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(greska)?;
+    tx.commit().await.map_err(greska)
+}
+
 #[cfg(test)]
 mod testovi {
     use super::*;
@@ -595,5 +655,33 @@ mod testovi {
         storniraj_fakturu_u(&pool, fid).await.unwrap();
         assert!(storniraj_fakturu_u(&pool, fid).await.is_err());
         assert!(oznaci_placenu_u(&pool, fid, "2026-11-27").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn brisanje_klijenta_brise_vozila_a_servisi_ostaju() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
+        let kid: i64 = sqlx::query_scalar("SELECT klijent_id FROM vozilo WHERE id = ?").bind(vid).fetch_one(&pool).await.unwrap();
+        obrisi_klijenta_u(&pool, kid).await.unwrap();
+        let obrisano: Option<String> = sqlx::query_scalar("SELECT obrisan_at FROM vozilo WHERE id = ?").bind(vid).fetch_one(&pool).await.unwrap();
+        assert!(obrisano.is_some());
+        let servisa: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM servis WHERE obrisan_at IS NULL").fetch_one(&pool).await.unwrap();
+        assert_eq!(servisa, 1);
+        assert!(obrisi_klijenta_u(&pool, kid).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn upis_sa_fakturom_se_ne_brise_bez_fakture_se_brise() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        let sa = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
+        assert!(obrisi_upis_u(&pool, sa.servis_id).await.is_err());
+        let bez = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, false)).await.unwrap();
+        obrisi_upis_u(&pool, bez.servis_id).await.unwrap();
+        // podsjetnik koji je zatvorio drugi upis ponovo je otvoren
+        let otvorenih: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podsjetnik WHERE uradjen_servis_id IS NULL")
+            .fetch_one(&pool).await.unwrap();
+        assert_eq!(otvorenih, 2);
     }
 }

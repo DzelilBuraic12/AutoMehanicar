@@ -315,3 +315,167 @@ export async function fakturaDetalj(id: number): Promise<FakturaDetalj | null> {
   const status: StatusFakture = f.status === "neplacena" && f.uplaceno > 0.005 ? "djelimicno" : f.status;
   return { ...f, status, stavke };
 }
+
+// ───────────── Servisna knjiga (vozilo / klijent) ─────────────
+
+export type UpisKnjige = {
+  id: number;
+  datum: string;
+  km: number | null;
+  opis: string;
+  /** Dijelovi spojeni sa „ · “ (drugi red opisa). */
+  dijelovi: string | null;
+  iznos: number;
+  vozilo_id: number;
+  registracija: string;
+  faktura_id: number | null;
+  f_broj: number | null;
+  f_godina: number | null;
+  f_status: StatusFakture | null;
+};
+
+const UPISI_SQL = `
+  SELECT s.id, s.datum, s.km, s.opis, s.vozilo_id, v.registracija,
+         (SELECT GROUP_CONCAT(opis, ' · ') FROM servis_stavka WHERE servis_id = s.id AND vrsta = 'dio') AS dijelovi,
+         COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
+         f.id AS faktura_id, f.broj AS f_broj, f.godina AS f_godina, f.status AS f_status
+  FROM servis s
+  JOIN vozilo v ON v.id = s.vozilo_id
+  LEFT JOIN faktura f ON f.id = s.faktura_id
+  WHERE s.obrisan_at IS NULL`;
+
+export type PodsjetnikVozila = { id: number; razlog: string; opisRoka: string; kasni: boolean };
+
+export type VoziloDetalj = {
+  id: number;
+  registracija: string;
+  model: string;
+  godiste: number | null;
+  sasija: string;
+  motor: string;
+  km: number | null;
+  prosjek_km_god: number | null;
+  klijent_id: number;
+  ime: string;
+  telefon: string;
+  upisi: UpisKnjige[];
+  podsjetnici: PodsjetnikVozila[];
+};
+
+/** Prosjek km godišnje: upisan na vozilu, ili procjena iz prvog i zadnjeg servisa (bar ~3 mjeseca razmaka). */
+function procijeniProsjek(upisi: UpisKnjige[]): number | null {
+  const sKm = upisi.filter((u) => u.km != null);
+  if (sKm.length < 2) return null;
+  const novi = sKm[0], stari = sKm[sKm.length - 1];
+  const dana = (new Date(novi.datum).getTime() - new Date(stari.datum).getTime()) / 86_400_000;
+  if (dana < 90) return null;
+  return Math.round((((novi.km! - stari.km!) / dana) * 365) / 1000) * 1000;
+}
+
+export async function voziloDetalj(id: number, danas = new Date()): Promise<VoziloDetalj | null> {
+  const d = await db();
+  const [v] = await d.select<Omit<VoziloDetalj, "upisi" | "podsjetnici">[]>(
+    `SELECT v.id, v.registracija, v.model, v.godiste, v.sasija, v.motor, v.km, v.prosjek_km_god,
+            k.id AS klijent_id, k.ime, k.telefon
+     FROM vozilo v JOIN klijent k ON k.id = v.klijent_id
+     WHERE v.id = $1 AND v.obrisan_at IS NULL`,
+    [id],
+  );
+  if (!v) return null;
+  const upisi = await d.select<UpisKnjige[]>(`${UPISI_SQL} AND s.vozilo_id = $1 ORDER BY s.datum DESC, s.id DESC`, [id]);
+  const prosjek = v.prosjek_km_god ?? procijeniProsjek(upisi);
+  const zadnji = upisi.find((u) => u.km != null);
+
+  const pods = await d.select<{ id: number; razlog: string; rok_datum: string | null; rok_km: number | null }[]>(
+    "SELECT id, razlog, rok_datum, rok_km FROM podsjetnik WHERE vozilo_id = $1 AND uradjen_servis_id IS NULL",
+    [id],
+  );
+  const podsjetnici = pods
+    .map((p) => {
+      const ulaz = { ...p, km: zadnji?.km ?? v.km, km_datum: zadnji?.datum ?? null, prosjek_km_god: prosjek };
+      const { datum } = procijeniRok(ulaz);
+      const dana = datum ? danaIzmedju(danas, datum) : Number.MAX_SAFE_INTEGER;
+      return { id: p.id, razlog: p.razlog, opisRoka: opisRoka(ulaz, danas), kasni: dana < 0, _dana: dana };
+    })
+    .sort((a, b) => a._dana - b._dana)
+    .map(({ _dana, ...p }) => p);
+
+  return { ...v, prosjek_km_god: prosjek, upisi, podsjetnici };
+}
+
+export type KlijentDetalj = {
+  id: number;
+  ime: string;
+  telefon: string;
+  adresa: string;
+  napomena: string;
+  klijent_od: string;
+  vozila: { id: number; registracija: string; model: string; godiste: number | null; km: number | null }[];
+  upisi: UpisKnjige[];
+  dug: number;
+  /** Broj servisa koji nisu (potpuno) plaćeni. */
+  dugServisa: number;
+};
+
+export async function klijentDetalj(id: number): Promise<KlijentDetalj | null> {
+  const d = await db();
+  const [k] = await d.select<Omit<KlijentDetalj, "vozila" | "upisi" | "dug" | "dugServisa">[]>(
+    "SELECT id, ime, telefon, adresa, napomena, klijent_od FROM klijent WHERE id = $1 AND obrisan_at IS NULL",
+    [id],
+  );
+  if (!k) return null;
+  const vozila = await d.select<KlijentDetalj["vozila"]>(
+    "SELECT id, registracija, model, godiste, km FROM vozilo WHERE klijent_id = $1 AND obrisan_at IS NULL ORDER BY id",
+    [id],
+  );
+  // Historija uključuje i servise vozila koja su u međuvremenu obrisana.
+  const upisi = await d.select<UpisKnjige[]>(
+    `${UPISI_SQL} AND v.klijent_id = $1 ORDER BY s.datum DESC, s.id DESC`,
+    [id],
+  );
+  const [dug] = await d.select<{ ukupno: number | null; n: number }[]>(
+    `${SERVIS_CTE}
+     SELECT SUM(x.ostatak) AS ukupno, COUNT(*) AS n
+     FROM (SELECT vozilo_id, ${OSTATAK} AS ostatak FROM sv) x
+     JOIN vozilo v ON v.id = x.vozilo_id
+     WHERE v.klijent_id = $1 AND x.ostatak > 0.005`,
+    [id],
+  );
+  return { ...k, vozila, upisi, dug: dug.ukupno ?? 0, dugServisa: dug.n };
+}
+
+// ── Jednostavne izmjene (jedna naredba = atomično) ──
+
+export async function urediKlijenta(id: number, p: { ime: string; telefon: string; adresa: string; napomena: string }) {
+  const d = await db();
+  await d.execute("UPDATE klijent SET ime = $1, telefon = $2, adresa = $3, napomena = $4 WHERE id = $5", [
+    p.ime.trim(), p.telefon.trim(), p.adresa.trim(), p.napomena.trim(), id,
+  ]);
+}
+
+export async function urediVozilo(
+  id: number,
+  p: { registracija: string; model: string; godiste: number | null; sasija: string; km: number | null },
+) {
+  const d = await db();
+  await d.execute(
+    "UPDATE vozilo SET registracija = $1, model = $2, godiste = $3, sasija = $4, km = COALESCE($5, km) WHERE id = $6",
+    [p.registracija.trim().toUpperCase(), p.model.trim(), p.godiste, p.sasija.trim().toUpperCase(), p.km, id],
+  );
+}
+
+export async function obrisiVozilo(id: number) {
+  const d = await db();
+  await d.execute("UPDATE vozilo SET obrisan_at = datetime('now', 'localtime') WHERE id = $1", [id]);
+}
+
+export async function dodajVozilo(
+  klijentId: number,
+  p: { registracija: string; model: string; godiste: number | null; sasija: string },
+) {
+  const d = await db();
+  await d.execute(
+    "INSERT INTO vozilo (klijent_id, registracija, model, godiste, sasija) VALUES ($1, $2, $3, $4, $5)",
+    [klijentId, p.registracija.trim().toUpperCase(), p.model.trim(), p.godiste, p.sasija.trim().toUpperCase()],
+  );
+}

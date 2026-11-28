@@ -1,0 +1,198 @@
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { useToast } from "../app/Toast";
+import { Ikona } from "../components/Ikona";
+import { KnjigaUpisa } from "../components/KnjigaUpisa";
+import { PoljaForme, type PoljeDef } from "../components/PoljaForme";
+import { Tablica } from "../components/Tablica";
+import { obrisiVozilo, urediVozilo, voziloDetalj, type VoziloDetalj } from "../data/upiti";
+import { osvjezi, useUpit } from "../data/useUpit";
+import { fmtDatum, fmtKm, mnozina, parseBroj } from "../lib/format";
+import s from "./Detalj.module.css";
+
+type PoljeVozila = "registracija" | "model" | "godiste" | "sasija" | "km";
+const POLJA: PoljeDef<PoljeVozila>[] = [
+  ["registracija", "Registracija"],
+  ["model", "Marka i model"],
+  ["godiste", "Godište"],
+  ["sasija", "Broj šasije (VIN)"],
+  ["km", "Kilometraža"],
+];
+
+export function Vozilo() {
+  const id = Number(useParams().id);
+  const navigate = useNavigate();
+  const { podaci: v, greska } = useUpit(() => voziloDetalj(id), [id]);
+  const [uredjuje, setUredjuje] = useState(false);
+
+  if (greska) return <p>Vozilo se ne može učitati.</p>;
+  if (v === undefined) return null;
+  if (v === null) return <p>Vozilo nije pronađeno ili je obrisano.</p>;
+
+  const zadnjiKm = v.upisi.find((u) => u.km != null)?.km ?? v.km;
+  const meta = [v.godiste ? `${v.godiste}. godište` : "", v.motor].filter(Boolean).join(" · ") || "novo vozilo";
+  const n = v.upisi.length;
+  const brojUpisa = `${n} ${mnozina(n, "upis", "upisa", "upisa")}${n ? ` · prvi ${fmtDatum(v.upisi[n - 1].datum)}` : ""}`;
+
+  return (
+    <div className={s.ekran}>
+      <button className={s.nazad} onClick={() => navigate("/klijenti?tab=vozila")}>
+        <Ikona ime="back" velicina={17} />
+        Sva vozila
+      </button>
+
+      <div className={s.zaglavlje}>
+        <div className={s.zaglavljeLijevo}>
+          <Tablica reg={v.registracija} velicina="velika" />
+          <div className={s.naslovBlok}>
+            <h1 style={{ fontSize: 34 }}>{v.model}</h1>
+            <span className={s.meta}>{meta}</span>
+          </div>
+        </div>
+        <div className={s.akcije}>
+          <button className={`dugme-sekundarno ${s.dugmeAkcija}`} onClick={() => setUredjuje(true)}>
+            <Ikona ime="pencil" velicina={16} />
+            Uredi vozilo
+          </button>
+          <button className={`dugme-primarno ${s.dugmeAkcija}`} onClick={() => navigate(`/novi-servis?vozilo=${v.id}`)}>
+            <Ikona ime="plus" velicina={18} />
+            Upiši servis
+          </button>
+        </div>
+      </div>
+
+      {uredjuje && <UrediVozilo v={v} onZatvori={() => setUredjuje(false)} />}
+
+      <div className={s.raspored}>
+        <div className={s.lijevo}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className={s.sekcijaNaslov}>
+              <h2>Servisna knjiga</h2>
+              <span className={s.brojUpisa}>{brojUpisa}</span>
+            </div>
+            <KnjigaUpisa upisi={v.upisi} nazad={{ labela: "Nazad na vozilo", put: `/vozilo/${v.id}` }} />
+          </div>
+        </div>
+
+        <div className={s.desno}>
+          <div className={s.podatak} style={{ gap: 3 }}>
+            <span className={s.podatakLabela}>Vlasnik</span>
+            <button className={s.linkVlasnik} onClick={() => navigate(`/klijent/${v.klijent_id}`)}>{v.ime}</button>
+            <span style={{ fontSize: 16, color: "var(--tekst-2)", display: "flex", alignItems: "center", gap: 7 }}>
+              <Ikona ime="phone" velicina={15} style={{ color: "var(--labela)" }} />
+              {v.telefon}
+            </span>
+          </div>
+
+          {zadnjiKm != null && (
+            <div className={s.podatak}>
+              <span className={s.podatakLabela}>Zadnja kilometraža</span>
+              <span className={s.velikiBroj} style={{ fontSize: 30 }}>
+                {fmtKm(zadnjiKm)} <span className={s.jedinica}>km</span>
+              </span>
+              {v.prosjek_km_god && <span className={s.sitno}>vozi oko {fmtKm(v.prosjek_km_god)} km godišnje</span>}
+            </div>
+          )}
+
+          {v.sasija && (
+            <div className={s.podatak}>
+              <span className={s.podatakLabela}>Broj šasije</span>
+              <span style={{ fontSize: 14.5, letterSpacing: ".04em", color: "var(--tekst-2)" }}>{v.sasija}</span>
+            </div>
+          )}
+
+          <div className={s.podatak} style={{ gap: 8 }}>
+            <span className={s.podatakLabela}>Sljedeće na redu</span>
+            <div className={s.lista}>
+              {v.podsjetnici.map((p) => (
+                <div key={p.id} className={s.listaRed}>
+                  <span style={{ fontSize: 15, fontWeight: 600 }}>{p.razlog}</span>
+                  <span style={{ fontSize: 14, color: p.kasni ? "var(--crveno)" : "var(--prigusen)" }}>{p.opisRoka}</span>
+                </div>
+              ))}
+              {v.podsjetnici.length === 0 && (
+                <span style={{ padding: "10px 0", fontSize: 14, color: "var(--prigusen)" }}>Nema zakazanih podsjetnika.</span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UrediVozilo({ v, onZatvori }: { v: VoziloDetalj; onZatvori: () => void }) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [f, setF] = useState<Record<PoljeVozila, string>>({
+    registracija: v.registracija,
+    model: v.model,
+    godiste: v.godiste ? String(v.godiste) : "",
+    sasija: v.sasija,
+    km: v.km ? fmtKm(v.km) : "",
+  });
+  const [greska, setGreska] = useState("");
+  const [pitaBrisanje, setPitaBrisanje] = useState(false);
+
+  async function sacuvaj() {
+    if (!f.registracija.trim() || !f.model.trim()) {
+      setGreska("Registracija i marka moraju biti upisani.");
+      return;
+    }
+    const god = parseInt(f.godiste, 10);
+    try {
+      await urediVozilo(v.id, {
+        registracija: f.registracija,
+        model: f.model,
+        godiste: Number.isFinite(god) ? god : null,
+        sasija: f.sasija,
+        km: parseBroj(f.km) || null,
+      });
+      osvjezi();
+      onZatvori();
+      toast("Podaci vozila su sačuvani.");
+    } catch (e) {
+      setGreska(String(e));
+    }
+  }
+
+  async function obrisi() {
+    await obrisiVozilo(v.id);
+    osvjezi();
+    navigate(`/klijent/${v.klijent_id}`);
+    toast(`${v.registracija} je obrisano. Servisi ostaju u historiji.`);
+  }
+
+  return (
+    <div className={s.panel}>
+      <span className={s.panelNaslov}>Uredi vozilo</span>
+      <PoljaForme
+        polja={POLJA}
+        vrijednosti={f}
+        onChange={(k, val) => setF({ ...f, [k]: val })}
+        kolone="150px minmax(0,1fr) 90px minmax(0,1fr) 130px"
+      />
+      {greska && <span className="greska-tekst">{greska}</span>}
+      <div className={s.panelDugmad}>
+        <button className="dugme-primarno" onClick={sacuvaj}>Sačuvaj</button>
+        <button className="dugme-sekundarno" onClick={onZatvori}>Odustani</button>
+        <div className={s.razmak} />
+        {!pitaBrisanje && (
+          <button className={s.linkObrisi} onClick={() => setPitaBrisanje(true)}>
+            <Ikona ime="trash" velicina={16} />
+            Obriši vozilo…
+          </button>
+        )}
+      </div>
+      {pitaBrisanje && (
+        <div className={s.potvrda}>
+          <span className={s.potvrdaTekst}>
+            Obrisati vozilo {v.registracija} iz knjige? Servisi koje je imalo ostaju u historiji.
+          </span>
+          <button className={`dugme-primarno ${s.dugmeObrisi}`} onClick={obrisi}>Da, obriši</button>
+          <button className={`dugme-sekundarno ${s.dugmeNe}`} onClick={() => setPitaBrisanje(false)}>Ne</button>
+        </div>
+      )}
+    </div>
+  );
+}

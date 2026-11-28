@@ -1,0 +1,147 @@
+/* Zajednički stilovi za ekrane Vozilo i Klijent */
+
+.ekran { display: flex; flex-direction: column; gap: 20px; }
+
+.nazad {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--bakar-hover);
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.nazad:hover { text-decoration: underline; }
+
+.zaglavlje { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
+.zaglavljeLijevo { display: flex; align-items: center; gap: 22px; min-width: 0; }
+.naslovBlok { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.meta { font-size: 15px; color: var(--prigusen); }
+.akcije { display: flex; gap: 10px; flex: none; }
+.dugmeAkcija { height: 44px; font-size: 15.5px; display: inline-flex; align-items: center; gap: 8px; }
+
+/* Panel za uređivanje */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--ivica-dugme);
+  border-radius: 10px;
+  background: var(--red-hover);
+}
+.panelNaslov { font-size: 15.5px; font-weight: 600; }
+.panelDugmad { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.razmak { flex: 1; }
+.linkObrisi {
+  height: 42px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--crveno);
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.linkObrisi:hover { text-decoration: underline; }
+.potvrda {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--crveno-ivica);
+  border-radius: 8px;
+  background: var(--crveno-bg);
+}
+.potvrdaTekst { flex: 1; min-width: 240px; font-size: 14.5px; color: var(--tekst-2); }
+.dugmeObrisi { height: 38px; font-size: 14.5px; background: var(--crveno); padding: 0 15px; }
+.dugmeObrisi:hover { background: var(--crveno-hover); }
+.dugmeNe { height: 38px; font-size: 14.5px; padding: 0 14px; }
+
+/* Raspored: knjiga lijevo, podaci desno */
+.raspored { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 44px; align-items: start; }
+.lijevo { display: flex; flex-direction: column; gap: 26px; }
+.desno { display: flex; flex-direction: column; gap: 26px; padding-top: 4px; }
+
+.sekcijaNaslov { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.sekcijaNaslov h2 { font-size: 23px; }
+.brojUpisa { font-size: 14px; color: var(--labela); }
+
+.podatak { display: flex; flex-direction: column; gap: 2px; }
+.podatakLabela { font-size: 13.5px; font-weight: 600; color: var(--labela); }
+.velikiBroj { font-family: var(--font-naslov); font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.jedinica { font-size: 17px; color: var(--prigusen); }
+.sitno { font-size: 14px; color: var(--prigusen); }
+
+.linkVlasnik {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--tekst);
+  cursor: pointer;
+  text-align: left;
+}
+.linkVlasnik:hover { color: var(--bakar-hover); text-decoration: underline; }
+
+.lista { display: flex; flex-direction: column; border-top: 1px solid var(--ivica); }
+.listaRed { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--ivica); }
+
+/* Kartice vozila na Klijentu */
+.kartice { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.karticaVozila {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--ivica);
+  border-radius: 10px;
+  background: var(--kartica);
+  text-align: left;
+  cursor: pointer;
+  color: var(--tekst);
+}
+.karticaVozila:hover { border-color: var(--bakar-ivica); background: var(--bakar-bg-2); }
+.dodajVozilo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 96px;
+  padding: 16px 18px;
+  border: 1.5px dashed var(--ivica-isprekidana);
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--bakar-hover);
+  font-size: 15px;
+  font-weight: 600;
+}
+.dodajVozilo:hover { border-color: var(--bakar); background: var(--bakar-bg-2); }
+
+.dug { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: var(--crveno-bg); border-radius: 8px; }
+.dugLink {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--bakar-hover);
+  cursor: pointer;
+}
+.dugLink:hover { text-decoration: underline; }
+.napomena { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: #f6ebda; border-radius: 8px; }
+.napomenaTekst { font-family: var(--font-naslov); font-style: italic; font-size: 17px; line-height: 1.35; color: var(--tekst-2); }
