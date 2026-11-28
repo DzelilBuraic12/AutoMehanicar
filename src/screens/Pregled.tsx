@@ -53,7 +53,7 @@ export function Pregled() {
       vrijednost: stat ? fmtKM(stat.prometMjesec) : "–",
       jedinica: "KM",
       pod: fmtMjesec(danas),
-      na: "/servisi",
+      na: "/servisi?tab=mjeseci",
     },
     {
       labela: "Nisu platili",

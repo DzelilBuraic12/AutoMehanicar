@@ -98,6 +98,8 @@ async fn izvrsi(pool: &Pool<Sqlite>, folder: &PathBuf, cmd: &str, a: &Value) -> 
             sistem::napravi_kopiju_u(pool, folder, "prije-vracanja").await?;
             ok(sistem::vrati_kopiju_u(pool, &p).await)
         }
+        // Kao na macOS-u: nema direktne štampe → aplikacija otvara prozor za štampu.
+        "stampaj" | "sacuvaj_pdf" => Err(servisna_knjiga_lib::stampa::NEPODRZANO.into()),
         _ => Err(format!("most: nepoznata komanda {cmd}")),
     }
 }

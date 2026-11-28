@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Ikona Servisna knjiga / Autoservis Arnel: bakarna linija auta + oštro „A“ iz logotipa -->
+  <defs>
+    <linearGradient id="bakar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#D9A86C"/>
+      <stop offset="0.55" stop-color="#C07A3A"/>
+      <stop offset="1" stop-color="#A0521C"/>
+    </linearGradient>
+  </defs>
+  <rect x="40" y="40" width="944" height="944" rx="210" fill="#1F1C18"/>
+  <!-- linija krova auta -->
+  <path d="M150 455 C 300 300, 560 250, 735 300 C 815 322, 870 370, 900 430 C 840 385, 770 352, 690 340 C 520 312, 330 350, 150 455 Z" fill="url(#bakar)"/>
+  <!-- slovo A bez prečke, kao u natpisu ARNEL -->
+  <path d="M512 455 L 770 880 L 655 880 L 512 640 L 369 880 L 254 880 Z" fill="#F2EEE6"/>
+</svg>

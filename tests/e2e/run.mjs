@@ -375,6 +375,33 @@ await korak("Rezervna kopija: napravi, promijeni podatke, vrati iz kopije", asyn
   if (!kopije.some((k) => k.vrsta === "prije-vracanja")) throw new Error("nema kopije prije vraćanja");
 });
 
+await korak("Po mjesecima: tabela, ukupno za godinu, klik na mjesec filtrira servise", async () => {
+  await idi("/");
+  await glavni().getByRole("button", { name: /Promet ovaj mjesec/ }).click();
+  await ocekuj(page.getByRole("tab", { name: "Po mjesecima", selected: true }), "tab Po mjesecima");
+  await ocekuj(tekst("Ukupno 2026."), "red Ukupno");
+  await snimi("13-po-mjesecima");
+  // novembar 2026 u tabeli = promet sa Pregleda
+  const pregled = await pozoviMost("plugin:sql|select", { db: "sqlite:knjiga.db", values: [],
+    query: "SELECT COUNT(*) AS n FROM servis WHERE substr(datum,1,7) = strftime('%Y-%m','now','localtime') AND obrisan_at IS NULL" });
+  const red = glavni().getByRole("button", { name: /^Novembar/ });
+  await red.click();
+  await ocekuj(tekst("Prikazani su servisi za novembar 2026."), "filter mjeseca");
+  const redovaServisa = await glavni().locator("button", { hasText: /\d{2}\.11\.2026/ }).count();
+  if (redovaServisa !== pregled[0].n) throw new Error(`u filteru ${redovaServisa}, u bazi ${pregled[0].n}`);
+  await dugme("Prikaži sve").click();
+  await ocekuj(tekst("24.11.2024").or(tekst("11.11.2024")), "servisi iz drugih mjeseci");
+});
+
+await korak("Faktura: Sačuvaj kao PDF (na Macu otvara prozor za štampu)", async () => {
+  await idi("/servisi?tab=sve");
+  await glavni().getByRole("button", { name: /112\/2026/ }).click();
+  const prije = await page.evaluate(() => window.__stampano);
+  await dugme("Sačuvaj kao PDF").click();
+  await toast("odaberite „Sačuvaj kao PDF“");
+  if ((await page.evaluate(() => window.__stampano)) !== prije + 1) throw new Error("prozor za štampu nije otvoren");
+});
+
 await korak("Nema grešaka u konzoli browsera", async () => {
   if (greske.length) throw new Error(greske.slice(0, 3).join(" | "));
 });

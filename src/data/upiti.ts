@@ -596,3 +596,38 @@ export async function sljedeciBrojFakture(godina = new Date().getFullYear()): Pr
   );
   return fmtBrojFakture(r.broj, godina);
 }
+
+// ───────────── Promet po mjesecima ─────────────
+
+export type MjesecPrometa = {
+  /** "2026-11" */
+  mjesec: string;
+  servisa: number;
+  rad: number;
+  dijelovi: number;
+  /** Bez storniranih faktura (isto kao kartica na Pregledu). */
+  promet: number;
+  /** Koliko od servisa tog mjeseca još nije naplaćeno. */
+  nenaplaceno: number;
+};
+
+export async function prometPoMjesecima(): Promise<MjesecPrometa[]> {
+  const d = await db();
+  return d.select<MjesecPrometa[]>(`
+    ${SERVIS_CTE},
+    st AS (
+      SELECT servis_id,
+             SUM(CASE WHEN vrsta = 'rad' THEN kolicina * cijena ELSE 0 END) AS rad,
+             SUM(CASE WHEN vrsta = 'dio' THEN kolicina * cijena ELSE 0 END) AS dijelovi
+      FROM servis_stavka GROUP BY servis_id
+    )
+    SELECT substr(sv.datum, 1, 7) AS mjesec,
+           COUNT(*) AS servisa,
+           COALESCE(SUM(CASE WHEN sv.f_status = 'stornirana' THEN 0 ELSE st.rad END), 0) AS rad,
+           COALESCE(SUM(CASE WHEN sv.f_status = 'stornirana' THEN 0 ELSE st.dijelovi END), 0) AS dijelovi,
+           COALESCE(SUM(CASE WHEN sv.f_status = 'stornirana' THEN 0 ELSE sv.iznos END), 0) AS promet,
+           COALESCE(SUM(CASE WHEN ${OSTATAK} > 0.005 THEN ${OSTATAK} ELSE 0 END), 0) AS nenaplaceno
+    FROM sv LEFT JOIN st ON st.servis_id = sv.id
+    GROUP BY mjesec
+    ORDER BY mjesec`);
+}

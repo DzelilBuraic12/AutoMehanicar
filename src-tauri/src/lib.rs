@@ -139,6 +139,7 @@ WHERE NOT EXISTS (SELECT 1 FROM stavka);
 
 pub mod komande;
 pub mod sistem;
+pub mod stampa;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -187,7 +188,9 @@ pub fn run() {
             sistem::zadani_folder_kopija,
             sistem::napravi_kopiju,
             sistem::lista_kopija,
-            sistem::vrati_kopiju
+            sistem::vrati_kopiju,
+            stampa::stampaj,
+            stampa::sacuvaj_pdf
         ])
         // Automatska rezervna kopija pri zatvaranju prozora.
         .on_window_event(|prozor, dogadjaj| {

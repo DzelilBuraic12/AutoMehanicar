@@ -6,6 +6,7 @@ import { Ikona } from "../components/Ikona";
 import { Tablica } from "../components/Tablica";
 import { oznaciPlacenu, stornirajFakturu } from "../data/komande";
 import { usePostavke } from "../data/postavke";
+import { sacuvajPdf, stampajStranicu } from "../data/sistem";
 import { fakturaDetalj, NACIN_NA_FAKTURI, STATUS_FAKTURE } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtBrojFakture, fmtKM, isoDatum } from "../lib/format";
@@ -17,7 +18,7 @@ export function Faktura() {
   const id = Number(useParams().id);
   const navigate = useNavigate();
   const toast = useToast();
-  const { firma } = usePostavke();
+  const { firma, stampac } = usePostavke();
   const nazad: Nazad = (useLocation().state as { nazad?: Nazad } | null)?.nazad ?? {
     labela: "Sve fakture",
     put: "/servisi?tab=sve",
@@ -43,10 +44,20 @@ export function Faktura() {
     }
   }
 
-  function stampaj() {
-    // Za sada sistemski prozor za štampu (izbor štampača ili „Sačuvaj kao PDF“).
-    // Direktna štampa na štampač iz Postavki dolazi sa ekranom Postavke.
-    window.print();
+  async function stampaj() {
+    const r = await stampajStranicu(stampac);
+    if ("greska" in r) toast(r.greska);
+    else if (r.nacin === "direktno") toast(`Faktura ${broj} je poslana na štampač${stampac ? ` ${stampac}` : ""}.`);
+  }
+
+  async function pdf() {
+    try {
+      const putanja = await sacuvajPdf(`Faktura ${broj.replace("/", "-")}`);
+      if (putanja) toast(`Sačuvano u Dokumenti → Fakture: ${putanja.split(/[\\/]/).pop()}`);
+      else toast("U prozoru za štampu odaberite „Sačuvaj kao PDF“.");
+    } catch (e) {
+      toast(String(e));
+    }
   }
 
   return (
@@ -105,7 +116,7 @@ export function Faktura() {
               <Ikona ime="printer" velicina={18} />
               Štampaj
             </button>
-            <button className="dugme-sekundarno" style={dugme(44)} onClick={stampaj}>
+            <button className="dugme-sekundarno" style={dugme(44)} onClick={pdf}>
               <Ikona ime="download" velicina={17} />
               Sačuvaj kao PDF
             </button>

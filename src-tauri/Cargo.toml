@@ -40,3 +40,8 @@ strip = true
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["macros", "rt"] }
+
+# Direktna štampa i PDF preko WebView2 (iste verzije kao wry/tauri).
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"

@@ -10,6 +10,7 @@ import {
   napraviKopiju,
   OPIS_KOPIJE,
   provjeriLozinku,
+  stampajStranicu,
   vratiKopiju,
   zadaniFolderKopija,
   type Kopija,
@@ -338,8 +339,10 @@ function SekcijaStampac() {
     setProbna(true);
     // Pričekaj da se probna stranica iscrta, pa otvori prozor za štampu.
     setTimeout(async () => {
-      await Promise.resolve(window.print());
+      const r = await stampajStranicu(izabran);
       setProbna(false);
+      if ("greska" in r) toast(r.greska);
+      else if (r.nacin === "direktno") toast(`Probna stranica je poslana na štampač${izabran ? ` ${izabran}` : ""}.`);
     }, 50);
   }
 

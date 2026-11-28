@@ -4,14 +4,15 @@ import { useToast } from "../app/Toast";
 import { Ikona } from "../components/Ikona";
 import { Tablica } from "../components/Tablica";
 import { Tabovi } from "../components/Tabovi";
+import { MJESECI, PrometPoMjesecima } from "./PrometPoMjesecima";
 import { upisiUplate } from "../data/komande";
 import { NACIN_NA_FAKTURI, STATUS_FAKTURE, sviServisi, type ServisURedu } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtBrojFakture, fmtDatum, fmtKM, fmtKm, isoDatum, parseBroj } from "../lib/format";
 import s from "./Lista.module.css";
 
-type Tab = "servisi" | "dug" | "sve" | "placene" | "stornirane";
-const TABOVI: Tab[] = ["servisi", "dug", "sve", "placene", "stornirane"];
+type Tab = "servisi" | "dug" | "sve" | "placene" | "stornirane" | "mjeseci";
+const TABOVI: Tab[] = ["servisi", "dug", "sve", "placene", "stornirane", "mjeseci"];
 
 const KOLONE_S = "108px 120px minmax(0,1fr) minmax(0,1.3fr) 110px 110px";
 const KOLONE_F = "100px 110px minmax(0,1.2fr) 130px 120px 190px";
@@ -21,6 +22,9 @@ export function ServisiFakture() {
   const [params, setParams] = useSearchParams();
   const tab: Tab = TABOVI.includes(params.get("tab") as Tab) ? (params.get("tab") as Tab) : "servisi";
   const { podaci: servisi = [] } = useUpit(sviServisi);
+  /** Filter „Svi servisi“ na jedan mjesec (dolazi iz taba „Po mjesecima“): "2026-11". */
+  const mjesec = params.get("mjesec");
+  const prikazaniServisi = mjesec ? servisi.filter((x) => x.datum.startsWith(mjesec)) : servisi;
 
   const fakture = servisi.filter((x) => x.faktura_id);
   const dugovi = servisi.filter((x) => x.ostatak > 0.005);
@@ -46,10 +50,25 @@ export function ServisiFakture() {
           { kljuc: "sve", labela: "Sve fakture", broj: fakture.length },
           { kljuc: "placene", labela: "Plaćene", broj: fakture.filter((f) => f.f_status === "placena").length },
           { kljuc: "stornirane", labela: "Stornirane", broj: fakture.filter((f) => f.f_status === "stornirana").length },
+          { kljuc: "mjeseci", labela: "Po mjesecima" },
         ]}
         aktivan={tab}
         onIzbor={(t) => setParams(t === "servisi" ? {} : { tab: t }, { replace: true })}
       />
+
+      {tab === "servisi" && mjesec && (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 15, color: "var(--tekst-2)" }}>
+          <span>
+            Prikazani su servisi za <b>{MJESECI[Number(mjesec.slice(5)) - 1].toLowerCase()} {mjesec.slice(0, 4)}.</b> ({prikazaniServisi.length})
+          </span>
+          <button className="dugme-sekundarno" style={{ height: 34, fontSize: 14, padding: "0 12px" }} onClick={() => setParams({}, { replace: true })}>
+            Prikaži sve
+          </button>
+          <button className="dugme-sekundarno" style={{ height: 34, fontSize: 14, padding: "0 12px" }} onClick={() => setParams({ tab: "mjeseci" }, { replace: true })}>
+            ← Po mjesecima
+          </button>
+        </div>
+      )}
 
       {tab === "servisi" && (
         <div className={s.tabela}>
@@ -61,7 +80,7 @@ export function ServisiFakture() {
             <span className={s.desno}>Iznos KM</span>
             <span>Faktura</span>
           </div>
-          {servisi.map((x) => (
+          {prikazaniServisi.map((x) => (
             <button
               key={x.id}
               className={s.tr}
@@ -87,6 +106,8 @@ export function ServisiFakture() {
       )}
 
       {tab === "dug" && <KoNijePlatio dugovi={dugovi} />}
+
+      {tab === "mjeseci" && <PrometPoMjesecima />}
 
       {(tab === "sve" || tab === "placene" || tab === "stornirane") && (
         <div className={s.tabela}>
