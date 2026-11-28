@@ -107,8 +107,38 @@ ALTER TABLE stavka ADD COLUMN kratko TEXT;
 ALTER TABLE stavka ADD COLUMN zadana_kolicina REAL NOT NULL DEFAULT 1;
 "#;
 
-mod komande;
-mod sistem;
+/// Početni šifarnik (usluge i dijelovi sa cijenama iz prototipa) — ubacuje se SAMO ako je
+/// šifarnik prazan, pa nikad ne dira stavke koje je korisnik već upisao. Cijene se mijenjaju
+/// u „Stavke i cijene“.
+const SHEMA_V3: &str = r#"
+INSERT INTO stavka (id, sifra, naziv, vrsta, jm, cijena, interval_mj, interval_km, razlog, cesta, kratko, zadana_kolicina)
+SELECT * FROM (VALUES
+    (1, '001', 'Zamjena motornog ulja i filtera', 'rad', 'usl.', 25, 12, 10000, 'Ulje + filteri', 1, 'Zamjena ulja', 1),
+    (2, '002', 'Zamjena filtera zraka i kabine', 'rad', 'usl.', 10, NULL, NULL, NULL, 0, NULL, 1),
+    (3, '003', 'Zamjena kočionih pločica (osovina)', 'rad', 'usl.', 30, NULL, NULL, NULL, 7, 'Rad na kočnicama', 1),
+    (4, '004', 'Zamjena zupčastog remena', 'rad', 'usl.', 150, 60, 90000, 'Zupčasti remen', 0, NULL, 1),
+    (5, '005', 'Kompjuterska dijagnostika', 'rad', 'usl.', 30, NULL, NULL, NULL, 9, 'Dijagnostika', 1),
+    (6, '006', 'Montaža i balansiranje guma (4 kom)', 'rad', 'usl.', 60, 6, NULL, 'Zamjena guma', 0, NULL, 1),
+    (7, '007', 'Punjenje klime', 'rad', 'usl.', 70, 24, NULL, 'Servis klime', 0, NULL, 1),
+    (8, '008', 'Radni sat mehaničara', 'rad', 'h', 35, NULL, NULL, NULL, 10, 'Radni sat', 1),
+    (9, '101', 'Motorno ulje 5W-30', 'dio', 'l', 14, NULL, NULL, NULL, 2, 'Ulje 5W-30', 4.5),
+    (10, '102', 'Motorno ulje 10W-40', 'dio', 'l', 9.5, NULL, NULL, NULL, 0, NULL, 4),
+    (11, '103', 'Filter ulja', 'dio', 'kom', 18, NULL, NULL, NULL, 3, 'Filter ulja', 1),
+    (12, '104', 'Filter zraka', 'dio', 'kom', 24, NULL, NULL, NULL, 4, 'Filter zraka', 1),
+    (13, '105', 'Filter kabine (polen)', 'dio', 'kom', 22, NULL, NULL, NULL, 5, 'Filter kabine', 1),
+    (14, '106', 'Filter goriva', 'dio', 'kom', 35, NULL, NULL, NULL, 0, NULL, 1),
+    (15, '107', 'Kočione pločice prednje (set)', 'dio', 'set', 65, NULL, NULL, NULL, 6, 'Pločice prednje', 1),
+    (16, '108', 'Kočiona tečnost DOT4', 'dio', 'l', 12, 24, NULL, 'Kočiona tečnost', 8, 'Kočiona tečnost', 1),
+    (17, '109', 'Antifriz G12', 'dio', 'l', 8, NULL, NULL, NULL, 0, NULL, 1),
+    (18, '110', 'Brtva čepa kartera', 'dio', 'kom', 2, NULL, NULL, NULL, 0, NULL, 1),
+    (19, '111', 'Metlice brisača (par)', 'dio', 'par', 28, NULL, NULL, NULL, 0, NULL, 1),
+    (20, '112', 'Kočioni diskovi prednji (par)', 'dio', 'par', 110, NULL, NULL, NULL, 0, NULL, 1)
+)
+WHERE NOT EXISTS (SELECT 1 FROM stavka);
+"#;
+
+pub mod komande;
+pub mod sistem;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -123,6 +153,12 @@ pub fn run() {
             version: 2,
             description: "stavka_kratko_kolicina",
             sql: SHEMA_V2,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 3,
+            description: "pocetni_sifarnik",
+            sql: SHEMA_V3,
             kind: MigrationKind::Up,
         },
     ];
@@ -161,4 +197,37 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("greška pri pokretanju aplikacije");
+}
+
+#[cfg(test)]
+mod testovi {
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    async fn baza() -> sqlx::Pool<sqlx::Sqlite> {
+        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(super::SHEMA_V1).execute(&pool).await.unwrap();
+        sqlx::raw_sql(super::SHEMA_V2).execute(&pool).await.unwrap();
+        pool
+    }
+
+    #[tokio::test]
+    async fn pocetni_sifarnik_samo_u_praznu_bazu() {
+        let pool = baza().await;
+        sqlx::raw_sql(super::SHEMA_V3).execute(&pool).await.unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stavka").fetch_one(&pool).await.unwrap();
+        assert_eq!(n, 20);
+        let (kratko, kol): (String, f64) = sqlx::query_as("SELECT kratko, zadana_kolicina FROM stavka WHERE sifra = '101'")
+            .fetch_one(&pool).await.unwrap();
+        assert_eq!((kratko.as_str(), kol), ("Ulje 5W-30", 4.5));
+        let pilula: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stavka WHERE cesta > 0").fetch_one(&pool).await.unwrap();
+        assert_eq!(pilula, 10);
+
+        // Baza koja već ima šifarnik ostaje netaknuta.
+        let pool2 = baza().await;
+        sqlx::query("INSERT INTO stavka (sifra, naziv, vrsta, jm, cijena) VALUES ('001', 'Moja usluga', 'rad', 'usl.', 40)")
+            .execute(&pool2).await.unwrap();
+        sqlx::raw_sql(super::SHEMA_V3).execute(&pool2).await.unwrap();
+        let n2: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stavka").fetch_one(&pool2).await.unwrap();
+        assert_eq!(n2, 1);
+    }
 }

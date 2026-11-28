@@ -171,7 +171,10 @@ async function ubaci(): Promise<boolean> {
   const q: string[] = ["BEGIN;"];
   q.push(`INSERT INTO klijent (id, ime, telefon, adresa, napomena, klijent_od) VALUES ${K.map(values).join(",\n")};`);
   q.push(`INSERT INTO vozilo (id, klijent_id, registracija, model, godiste, sasija, motor, km, prosjek_km_god) VALUES ${V.map(values).join(",\n")};`);
-  q.push(`INSERT INTO stavka (id, sifra, naziv, vrsta, jm, cijena, interval_mj, interval_km, razlog, cesta, kratko, zadana_kolicina) VALUES ${S.map(values).join(",\n")};`);
+  // Šifarnik (S) ubacuje migracija v3 u src-tauri/src/lib.rs — ovdje samo ako je prazan.
+  const [{ n: stavki }] = await d.select<{ n: number }[]>("SELECT COUNT(*) AS n FROM stavka");
+  if (stavki === 0)
+    q.push(`INSERT INTO stavka (id, sifra, naziv, vrsta, jm, cijena, interval_mj, interval_km, razlog, cesta, kratko, zadana_kolicina) VALUES ${S.map(values).join(",\n")};`);
 
   SERV.forEach(([datum, vozilo, opis, km, iznos, fak], i) => {
     const id = i + 1;
