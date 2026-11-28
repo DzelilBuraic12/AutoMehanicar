@@ -139,7 +139,8 @@ pub fn run() {
             komande::oznaci_placenu,
             komande::storniraj_fakturu,
             komande::obrisi_klijenta,
-            komande::obrisi_upis
+            komande::obrisi_upis,
+            komande::upisi_uplate
         ])
         .run(tauri::generate_context!())
         .expect("greška pri pokretanju aplikacije");

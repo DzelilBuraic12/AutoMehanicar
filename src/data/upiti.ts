@@ -9,7 +9,7 @@ WITH sv AS (
   SELECT s.id, s.vozilo_id, s.datum, s.km, s.opis, s.nacin_placanja,
          COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
          COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS uplaceno,
-         f.broj AS f_broj, f.godina AS f_godina, f.status AS f_status
+         f.id AS f_id, f.broj AS f_broj, f.godina AS f_godina, f.status AS f_status
   FROM servis s
   LEFT JOIN faktura f ON f.id = s.faktura_id
   WHERE s.obrisan_at IS NULL
@@ -212,6 +212,7 @@ export type VoziloZaIzbor = {
   id: number;
   registracija: string;
   model: string;
+  godiste: number | null;
   km: number | null;
   klijent_id: number;
   ime: string;
@@ -223,7 +224,7 @@ export type VoziloZaIzbor = {
 export async function vozilaZaIzbor(): Promise<VoziloZaIzbor[]> {
   const d = await db();
   return d.select<VoziloZaIzbor[]>(`
-    SELECT v.id, v.registracija, v.model, v.km, k.id AS klijent_id, k.ime, k.telefon,
+    SELECT v.id, v.registracija, v.model, v.godiste, v.km, k.id AS klijent_id, k.ime, k.telefon,
            (SELECT MAX(datum) FROM servis WHERE vozilo_id = v.id AND obrisan_at IS NULL) AS zadnji_datum
     FROM vozilo v
     JOIN klijent k ON k.id = v.klijent_id AND k.obrisan_at IS NULL
@@ -477,5 +478,69 @@ export async function dodajVozilo(
   await d.execute(
     "INSERT INTO vozilo (klijent_id, registracija, model, godiste, sasija) VALUES ($1, $2, $3, $4, $5)",
     [klijentId, p.registracija.trim().toUpperCase(), p.model.trim(), p.godiste, p.sasija.trim().toUpperCase()],
+  );
+}
+
+// ───────────── Klijenti (lista) ─────────────
+
+export type KlijentUListi = {
+  id: number;
+  ime: string;
+  telefon: string;
+  registracije: string | null;
+  zadnji_datum: string | null;
+};
+
+export async function listaKlijenata(): Promise<KlijentUListi[]> {
+  const d = await db();
+  return d.select<KlijentUListi[]>(`
+    SELECT k.id, k.ime, k.telefon,
+           (SELECT GROUP_CONCAT(registracija, '|') FROM vozilo WHERE klijent_id = k.id AND obrisan_at IS NULL) AS registracije,
+           (SELECT MAX(s.datum) FROM servis s JOIN vozilo v ON v.id = s.vozilo_id
+             WHERE v.klijent_id = k.id AND s.obrisan_at IS NULL) AS zadnji_datum
+    FROM klijent k
+    WHERE k.obrisan_at IS NULL
+    ORDER BY k.ime COLLATE NOCASE`);
+}
+
+// ───────────── Servisi i fakture ─────────────
+
+export type ServisURedu = {
+  id: number;
+  datum: string;
+  km: number | null;
+  opis: string;
+  nacin_placanja: string;
+  vozilo_id: number;
+  registracija: string;
+  model: string;
+  klijent_id: number;
+  ime: string;
+  telefon: string;
+  iznos: number;
+  uplaceno: number;
+  ostatak: number;
+  faktura_id: number | null;
+  f_broj: number | null;
+  f_godina: number | null;
+  f_status: StatusFakture | null;
+};
+
+/** Svi servisi (najnoviji prvi) sa iznosom, uplatama, ostatkom duga i stanjem fakture. */
+export async function sviServisi(): Promise<ServisURedu[]> {
+  const d = await db();
+  const redovi = await d.select<ServisURedu[]>(`
+    ${SERVIS_CTE}
+    SELECT sv.id, sv.datum, sv.km, sv.opis, sv.nacin_placanja, sv.iznos, sv.uplaceno,
+           ${OSTATAK} AS ostatak,
+           v.id AS vozilo_id, v.registracija, v.model, k.id AS klijent_id, k.ime, k.telefon,
+           sv.f_id AS faktura_id, sv.f_broj, sv.f_godina, sv.f_status
+    FROM sv
+    JOIN vozilo v ON v.id = sv.vozilo_id
+    JOIN klijent k ON k.id = v.klijent_id
+    ORDER BY sv.datum DESC, sv.id DESC`);
+  // Neplaćena faktura sa uplatom = djelimično plaćena.
+  return redovi.map((r) =>
+    r.f_status === "neplacena" && r.uplaceno > 0.005 ? { ...r, f_status: "djelimicno" as const } : r,
   );
 }

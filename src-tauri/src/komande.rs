@@ -426,6 +426,76 @@ pub async fn obrisi_upis_u(pool: &Pool<Sqlite>, servis_id: i64) -> Rezultat<()> 
     tx.commit().await.map_err(greska)
 }
 
+// ───────────── Uplate duga ─────────────
+
+#[derive(Deserialize)]
+pub struct UplataUlaz {
+    pub servis_id: i64,
+    /// None = platio cijeli ostatak.
+    pub iznos: Option<f64>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct UpisanaUplata {
+    pub servis_id: i64,
+    pub uplaceno: f64,
+    pub ostatak: f64,
+}
+
+/// Upisuje uplate (jedna ili više, npr. „Platio sve“ za klijenta) u jednoj transakciji.
+/// Uplata se ograniči na ostatak; faktura dobije status djelimično/plaćena.
+#[tauri::command]
+pub async fn upisi_uplate(app: AppHandle, uplate: Vec<UplataUlaz>, datum: String) -> Rezultat<Vec<UpisanaUplata>> {
+    upisi_uplate_u(&bazen(&app).await?, uplate, &datum).await
+}
+
+pub async fn upisi_uplate_u(pool: &Pool<Sqlite>, uplate: Vec<UplataUlaz>, datum: &str) -> Rezultat<Vec<UpisanaUplata>> {
+    let mut tx = pool.begin().await.map_err(greska)?;
+    let mut rez = Vec::new();
+    for u in uplate {
+        let (iznos, uplaceno, faktura_id, status): (f64, f64, Option<i64>, Option<String>) = sqlx::query_as(
+            "SELECT CAST(COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS REAL),
+                    CAST(COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS REAL),
+                    f.id, f.status
+             FROM servis s LEFT JOIN faktura f ON f.id = s.faktura_id
+             WHERE s.id = ? AND s.obrisan_at IS NULL",
+        )
+        .bind(u.servis_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(greska)?
+        .ok_or("Servis nije pronađen.")?;
+        if status.as_deref() == Some("stornirana") {
+            return Err("Za storniranu fakturu se ne upisuje uplata.".into());
+        }
+        let ostatak = ((iznos - uplaceno) * 100.0).round() / 100.0;
+        let placa = u.iznos.unwrap_or(ostatak).min(ostatak);
+        if placa <= 0.0 {
+            return Err("Upišite iznos uplate.".into());
+        }
+        sqlx::query("INSERT INTO uplata (servis_id, datum, iznos) VALUES (?, ?, ?)")
+            .bind(u.servis_id)
+            .bind(datum)
+            .bind(placa)
+            .execute(&mut *tx)
+            .await
+            .map_err(greska)?;
+        let novi_ostatak = ((ostatak - placa) * 100.0).round() / 100.0;
+        if let Some(fid) = faktura_id {
+            let st = if novi_ostatak <= 0.005 { "placena" } else { "djelimicno" };
+            sqlx::query("UPDATE faktura SET status = ? WHERE id = ?")
+                .bind(st)
+                .bind(fid)
+                .execute(&mut *tx)
+                .await
+                .map_err(greska)?;
+        }
+        rez.push(UpisanaUplata { servis_id: u.servis_id, uplaceno: placa, ostatak: novi_ostatak.max(0.0) });
+    }
+    tx.commit().await.map_err(greska)?;
+    Ok(rez)
+}
+
 #[cfg(test)]
 mod testovi {
     use super::*;
@@ -683,5 +753,35 @@ mod testovi {
         let otvorenih: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podsjetnik WHERE uradjen_servis_id IS NULL")
             .fetch_one(&pool).await.unwrap();
         assert_eq!(otvorenih, 2);
+    }
+
+    #[tokio::test]
+    async fn uplate_djelimicno_pa_sve() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        // 88 KM, plaća kasnije, sa fakturom
+        let a = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, true)).await.unwrap();
+        // i jedan bez fakture
+        let b = sacuvaj_servis_u(&pool, servis(vid, "kasnije", 0.0, false)).await.unwrap();
+
+        let r = upisi_uplate_u(&pool, vec![UplataUlaz { servis_id: a.servis_id, iznos: Some(30.0) }], "2026-11-28").await.unwrap();
+        assert_eq!(r[0].ostatak, 58.0);
+        let st: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?").bind(a.faktura_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(st, "djelimicno");
+
+        // „Platio sve“ za klijenta: oba servisa, uplata veća od ostatka se ograniči
+        let r = upisi_uplate_u(
+            &pool,
+            vec![UplataUlaz { servis_id: a.servis_id, iznos: None }, UplataUlaz { servis_id: b.servis_id, iznos: Some(1000.0) }],
+            "2026-11-28",
+        ).await.unwrap();
+        assert_eq!(r[0].uplaceno, 58.0);
+        assert_eq!(r[1].uplaceno, 88.0);
+        let st: String = sqlx::query_scalar("SELECT status FROM faktura WHERE id = ?").bind(a.faktura_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(st, "placena");
+        // ništa više nije dug → nova uplata se odbija i ništa se ne upisuje
+        assert!(upisi_uplate_u(&pool, vec![UplataUlaz { servis_id: b.servis_id, iznos: None }], "2026-11-28").await.is_err());
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM uplata").fetch_one(&pool).await.unwrap();
+        assert_eq!(n, 3);
     }
 }

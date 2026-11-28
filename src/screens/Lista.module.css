@@ -1,0 +1,146 @@
+/* Zajednički stilovi za ekrane sa listama (Klijenti, Servisi i fakture) */
+
+.ekran { display: flex; flex-direction: column; gap: 22px; }
+
+.zaglavlje { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+.naslovBlok { display: flex; flex-direction: column; gap: 4px; }
+.podnaslov { font-size: 15px; color: var(--prigusen); }
+.alati { display: flex; gap: 10px; align-items: center; flex: none; }
+.pretraga { position: relative; width: 300px; }
+.pretraga input { padding-left: 38px; }
+.dugmeNovi { display: inline-flex; align-items: center; gap: 8px; padding: 0 18px 0 14px; }
+
+.okvirForme { border: 1px solid var(--ivica-dugme); border-radius: 10px; overflow: hidden; }
+
+.tabela {
+  border: 1px solid var(--ivica);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--razdjelnik);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.th {
+  display: grid;
+  gap: 18px;
+  align-items: center;
+  height: 42px;
+  padding: 0 20px;
+  background: var(--th-bg);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--prigusen);
+}
+.tr {
+  display: grid;
+  gap: 18px;
+  align-items: center;
+  min-height: 52px;
+  padding: 8px 20px;
+  border: none;
+  background: var(--kartica);
+  text-align: left;
+  font-size: 15px;
+  color: var(--tekst);
+  cursor: pointer;
+}
+.tr:hover { background: var(--red-hover); }
+.prazno { background: var(--kartica); padding: 30px 20px; text-align: center; color: var(--prigusen); }
+
+.desno { text-align: right; }
+.sporedno { color: var(--tekst-2); }
+.jako { font-weight: 600; }
+.datum { font-family: var(--font-naslov); font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sitno { font-size: 13px; color: var(--labela); }
+.kolona { display: flex; flex-direction: column; min-width: 0; }
+.vlasnik { font-size: 14px; color: var(--prigusen); }
+.tablice { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Ko nije platio */
+.dugovi { display: flex; flex-direction: column; gap: 14px; }
+.dugKartica { border: 1px solid var(--ivica); border-radius: 10px; background: var(--kartica); overflow: hidden; }
+.dugZaglavlje { display: flex; align-items: center; gap: 20px; padding: 14px 20px; background: var(--th-bg); }
+.dugIme {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--tekst);
+  cursor: pointer;
+  text-align: left;
+}
+.dugIme:hover { color: var(--bakar-hover); }
+.dugSuma {
+  font-family: var(--font-naslov);
+  font-size: 28px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--crveno);
+  white-space: nowrap;
+}
+.dugmeZeleno {
+  height: 40px;
+  padding: 0 15px 0 12px;
+  border: 1px solid var(--zeleno-ivica);
+  border-radius: 8px;
+  background: var(--zeleno-bg);
+  color: var(--zeleno);
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.dugmeZeleno:hover { background: #e2ecdd; }
+.dugRed {
+  display: grid;
+  grid-template-columns: 108px 120px minmax(0, 1fr) 150px 120px 90px;
+  gap: 18px;
+  align-items: center;
+  min-height: 54px;
+  padding: 8px 20px;
+  border-top: 1px solid var(--razdjelnik);
+  font-size: 15px;
+}
+.linkDok {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--bakar-hover);
+  cursor: pointer;
+  text-align: left;
+}
+.linkDok:hover { text-decoration: underline; }
+.dugmeUplata {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--ivica-dugme);
+  border-radius: 8px;
+  background: var(--kartica);
+  color: var(--tekst);
+  font-weight: 500;
+  cursor: pointer;
+  font-size: 14px;
+}
+.dugmeUplata:hover { border-color: var(--zeleno); color: var(--zeleno); }
+.uplataTraka {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 20px 14px;
+  background: var(--red-hover);
+  border-top: 1px dashed #e2d3be;
+}
+.odustani { height: 40px; padding: 0 12px; border: none; background: transparent; color: var(--prigusen); font-size: 14.5px; cursor: pointer; }
+.odustani:hover { color: var(--tekst); }
+
+.status { display: flex; flex-direction: column; gap: 1px; }
+.statusLabela { display: flex; align-items: center; gap: 7px; font-size: 14.5px; font-weight: 600; }
+.tacka { width: 8px; height: 8px; border-radius: 4px; background: currentColor; }

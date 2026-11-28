@@ -40,3 +40,7 @@ export const stornirajFakturu = (fakturaId: number) => invoke<void>("storniraj_f
 export const obrisiKlijenta = (klijentId: number) => invoke<void>("obrisi_klijenta", { klijentId });
 
 export const obrisiUpis = (servisId: number) => invoke<void>("obrisi_upis", { servisId });
+
+/** Uplata duga; iznos null = platio cijeli ostatak. Više servisa odjednom = „Platio sve“. */
+export const upisiUplate = (uplate: { servis_id: number; iznos: number | null }[], datum: string) =>
+  invoke<{ servis_id: number; uplaceno: number; ostatak: number }[]>("upisi_uplate", { uplate, datum });
