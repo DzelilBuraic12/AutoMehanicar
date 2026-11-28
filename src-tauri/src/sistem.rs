@@ -75,7 +75,7 @@ pub async fn lista_stampaca() -> Rezultat<Vec<Stampac>> {
 
 pub const PREFIKS: &str = "Servisna knjiga ";
 const CUVAJ_KOPIJA: usize = 30;
-const TABELE: [&str; 8] = ["klijent", "vozilo", "faktura", "servis", "stavka", "servis_stavka", "uplata", "podsjetnik"];
+const TABELE: [&str; 9] = ["klijent", "vozilo", "faktura", "servis", "stavka", "servis_stavka", "uplata", "podsjetnik", "termin"];
 
 #[derive(Serialize, Debug, Clone)]
 pub struct Kopija {
@@ -266,6 +266,7 @@ mod testovi {
         let pool = SqlitePoolOptions::new().max_connections(3).connect_with(opts).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V1).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V2).execute(&pool).await.unwrap();
+        sqlx::raw_sql(crate::SHEMA_V4).execute(&pool).await.unwrap();
         pool
     }
 

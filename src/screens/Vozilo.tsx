@@ -5,6 +5,7 @@ import { Ikona } from "../components/Ikona";
 import { KnjigaUpisa } from "../components/KnjigaUpisa";
 import { PoljaForme, type PoljeDef } from "../components/PoljaForme";
 import { Tablica } from "../components/Tablica";
+import { ZakazaniTermini } from "../components/ZakazaniTermini";
 import { obrisiVozilo, urediVozilo, voziloDetalj, type VoziloDetalj } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtDatum, fmtKm, mnozina, parseBroj } from "../lib/format";
@@ -100,6 +101,8 @@ export function Vozilo() {
               <span style={{ fontSize: 14.5, letterSpacing: ".04em", color: "var(--tekst-2)" }}>{v.sasija}</span>
             </div>
           )}
+
+          <ZakazaniTermini voziloId={v.id} zaVozilo={v.id} />
 
           <div className={s.podatak} style={{ gap: 8 }}>
             <span className={s.podatakLabela}>Sljedeće na redu</span>

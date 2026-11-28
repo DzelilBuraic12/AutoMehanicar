@@ -139,6 +139,8 @@ await korak("Pregled: Nazvao sam → Dolazi → Poništi; bedž se mijenja", asy
   await glavni().getByRole("button", { name: "Nazvao sam" }).first().click();
   await ocekuj(tekst("Šta je rekao?"), "izbor odgovora");
   await dugme("Dolazi").first().click();
+  await ocekuj(tekst("Kada dolazi?"), "pitanje kada dolazi");
+  await dugme("Bez datuma").click();
   await ocekuj(tekst("Dolazi na servis"), "rezultat poziva");
   const poslije = Number((await bedz.innerText()).replace(/\D/g, ""));
   if (poslije !== prije - 1) throw new Error(`bedž ${prije} → ${poslije}`);
@@ -387,7 +389,9 @@ await korak("Po mjesecima: tabela, ukupno za godinu, klik na mjesec filtrira ser
   const red = glavni().getByRole("button", { name: /^Novembar/ });
   await red.click();
   await ocekuj(tekst("Prikazani su servisi za novembar 2026."), "filter mjeseca");
-  const redovaServisa = await glavni().locator("button", { hasText: /\d{2}\.11\.2026/ }).count();
+  const redoviNov = glavni().locator("button", { hasText: /\d{2}\.11\.2026/ });
+  await redoviNov.first().waitFor({ timeout: 5000 });
+  const redovaServisa = await redoviNov.count();
   if (redovaServisa !== pregled[0].n) throw new Error(`u filteru ${redovaServisa}, u bazi ${pregled[0].n}`);
   await dugme("Prikaži sve").click();
   await ocekuj(tekst("24.11.2024").or(tekst("11.11.2024")), "servisi iz drugih mjeseci");
@@ -400,6 +404,87 @@ await korak("Faktura: Sačuvaj kao PDF (na Macu otvara prozor za štampu)", asyn
   await dugme("Sačuvaj kao PDF").click();
   await toast("odaberite „Sačuvaj kao PDF“");
   if ((await page.evaluate(() => window.__stampano)) !== prije + 1) throw new Error("prozor za štampu nije otvoren");
+});
+
+await korak("Termini: primjer-termini, bedž, Danas dolaze na Pregledu", async () => {
+  await idi("/");
+  await ocekuj(page.getByRole("heading", { name: "Danas dolaze" }), "sekcija Danas dolaze");
+  await ocekuj(glavni().getByText("Dijagnostika — pali lampica motora"), "današnji termin");
+  const bedz = await page.locator("aside nav a", { hasText: "Termini" }).innerText();
+  if (!bedz.includes("1")) throw new Error("bedž termina: " + bedz);
+  await page.locator("aside nav a", { hasText: "Termini" }).click();
+  await ocekuj(page.getByRole("heading", { name: "Termini" }), "ekran Termini");
+  await ocekuj(tekst("Veliki servis"), "termin za 3 dana");
+  await snimi("14-termini");
+});
+
+await korak("Termini: Novi termin (vozilo, datum, vrijeme, opis), pa Pomjeri i Otkaži", async () => {
+  await dugme("Novi termin").click();
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await ocekuj(tekst("Emir Hodžić · 061 234 567"), "izabrano vozilo");
+  const za5 = new Date(); za5.setDate(za5.getDate() + 5);
+  const iso = za5.toISOString().slice(0, 10);
+  await glavni().getByLabel("Datum").fill(iso);
+  await glavni().getByLabel("Vrijeme").fill("09:30");
+  await page.getByPlaceholder("npr. zamjena ulja, kočnice, gume").fill("Zamjena ulja");
+  await snimi("15-novi-termin");
+  await dugme("Zakaži termin").click();
+  await toast("Zakazano: Emir Hodžić dolazi");
+  const red = glavni().locator("div", { hasText: "Zamjena ulja" }).filter({ has: page.getByRole("button", { name: "Pomjeri" }) }).last();
+  await ocekuj(red.getByText("09:30"), "vrijeme termina");
+  await red.getByRole("button", { name: "Pomjeri" }).click();
+  await glavni().getByLabel("Vrijeme").last().fill("11:00");
+  await glavni().getByRole("button", { name: "Sačuvaj", exact: true }).click();
+  await toast("je pomjeren");
+  await ocekuj(glavni().getByText("11:00"), "novo vrijeme");
+  const red2 = glavni().locator("div", { hasText: "Zamjena ulja" }).filter({ has: page.getByRole("button", { name: "Otkaži" }) }).last();
+  await red2.getByRole("button", { name: "Otkaži" }).click();
+  await dugme("Da, otkaži").click();
+  await toast("je otkazan");
+  if (await glavni().getByText("Zamjena ulja").count()) throw new Error("otkazani termin je još na listi");
+});
+
+await korak("Pregled: Nazvao sam → Dolazi → datum → termin zakazan", async () => {
+  await idi("/");
+  const red = glavni().locator("div", { hasText: "Jasmin Čolić" }).filter({ has: page.getByRole("button", { name: "Nazvao sam" }) }).last();
+  await red.getByRole("button", { name: "Nazvao sam" }).click();
+  await red.getByRole("button", { name: "Dolazi", exact: true }).click();
+  const za2 = new Date(); za2.setDate(za2.getDate() + 2);
+  await page.getByLabel("Datum dolaska").fill(za2.toISOString().slice(0, 10));
+  await page.getByLabel("Vrijeme dolaska").fill("08:00");
+  await dugme("Zakaži termin").click();
+  await toast("Zakazano: Jasmin Čolić dolazi");
+  const dd = String(za2.getDate()).padStart(2, "0") + "." + String(za2.getMonth() + 1).padStart(2, "0") + ".";
+  await ocekuj(tekst("Dolazi " + dd), "oznaka Dolazi + datum");
+  await idi("/termini");
+  await ocekuj(glavni().getByText("Jasmin Čolić"), "termin u listi");
+  await ocekuj(glavni().getByText("Ulje + filteri"), "opis iz podsjetnika");
+});
+
+await korak("Termin danas → Upiši servis → termin je „Došao“", async () => {
+  await idi("/termini");
+  const red = glavni().locator("div", { hasText: "Dijagnostika — pali lampica" }).filter({ has: page.getByRole("button", { name: "Upiši servis" }) }).last();
+  await red.getByRole("button", { name: "Upiši servis" }).click();
+  await ocekuj(glavni().getByText("Kenan Mujić · 061 447 093"), "vozilo iz termina");
+  await dugme("+ Dijagnostika").click();
+  await dugme("Napravi i fakturu").click();
+  await dugme("Sačuvaj servis").click();
+  await toast("Servis je upisan");
+  await idi("/termini");
+  const red2 = glavni().locator("div", { hasText: "Dijagnostika — pali lampica" }).last();
+  await ocekuj(red2.getByText("Došao"), "termin označen kao Došao");
+  const bedz = await page.locator("aside nav a", { hasText: "Termini" }).innerText();
+  if (/\d/.test(bedz)) throw new Error("bedž nije nestao: " + bedz);
+});
+
+await korak("Vozilo i Klijent prikazuju zakazani termin", async () => {
+  await idi("/");
+  await page.getByLabel("Pretraga").fill("k21j406");
+  await page.locator("aside button", { hasText: "VW Passat" }).first().dispatchEvent("mousedown");
+  await ocekuj(tekst("Zakazani termin"), "sekcija termina");
+  await ocekuj(glavni().getByText("Veliki servis"), "termin na vozilu");
+  await ocekuj(dugme("Zakaži termin"), "dugme Zakaži termin");
 });
 
 await korak("Nema grešaka u konzoli browsera", async () => {

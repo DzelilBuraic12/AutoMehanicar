@@ -227,6 +227,17 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
         .await
         .map_err(greska)?;
     }
+    // Zakazani termin(i) za ovo vozilo do dana servisa: klijent je došao.
+    sqlx::query(
+        "UPDATE termin SET status = 'dosao', servis_id = ? WHERE vozilo_id = ? AND status = 'zakazan' AND datum <= ?",
+    )
+    .bind(servis_id)
+    .bind(s.vozilo_id)
+    .bind(&s.datum)
+    .execute(&mut *tx)
+    .await
+    .map_err(greska)?;
+
     for p in &s.podsjetnici {
         sqlx::query(
             "INSERT INTO podsjetnik (vozilo_id, razlog, rok_datum, rok_km) VALUES (?, ?, ?, ?)",
@@ -546,6 +557,54 @@ pub async fn sacuvaj_cijene_u(pool: &Pool<Sqlite>, cijene: Vec<NovaCijena>) -> R
     tx.commit().await.map_err(greska)
 }
 
+// ───────────── Termini ─────────────
+
+#[derive(Deserialize)]
+pub struct NoviTermin {
+    pub vozilo_id: i64,
+    /// YYYY-MM-DD
+    pub datum: String,
+    /// "09:30" ili None
+    pub vrijeme: Option<String>,
+    pub opis: String,
+    /// Ako je zakazan iz poziva („Nazvao sam → Dolazi“): podsjetnik dobije rezultat „dolazi“.
+    pub podsjetnik_id: Option<i64>,
+    /// Današnji datum (za datum poziva).
+    pub danas: String,
+}
+
+#[tauri::command]
+pub async fn zakazi_termin(app: AppHandle, t: NoviTermin) -> Rezultat<i64> {
+    zakazi_termin_u(&bazen(&app).await?, t).await
+}
+
+pub async fn zakazi_termin_u(pool: &Pool<Sqlite>, t: NoviTermin) -> Rezultat<i64> {
+    if t.datum.len() != 10 {
+        return Err("Odaberite datum.".into());
+    }
+    let mut tx = pool.begin().await.map_err(greska)?;
+    let id = sqlx::query("INSERT INTO termin (vozilo_id, datum, vrijeme, opis, podsjetnik_id) VALUES (?, ?, ?, ?, ?)")
+        .bind(t.vozilo_id)
+        .bind(&t.datum)
+        .bind(t.vrijeme.as_deref().filter(|v| !v.is_empty()))
+        .bind(t.opis.trim())
+        .bind(t.podsjetnik_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(greska)?
+        .last_insert_rowid();
+    if let Some(pid) = t.podsjetnik_id {
+        sqlx::query("UPDATE podsjetnik SET rezultat_poziva = 'dolazi', datum_poziva = ? WHERE id = ?")
+            .bind(&t.danas)
+            .bind(pid)
+            .execute(&mut *tx)
+            .await
+            .map_err(greska)?;
+    }
+    tx.commit().await.map_err(greska)?;
+    Ok(id)
+}
+
 #[cfg(test)]
 mod testovi {
     use super::*;
@@ -559,6 +618,7 @@ mod testovi {
             .unwrap();
         sqlx::raw_sql(crate::SHEMA_V1).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V2).execute(&pool).await.unwrap();
+        sqlx::raw_sql(crate::SHEMA_V4).execute(&pool).await.unwrap();
         pool
     }
 
@@ -957,5 +1017,34 @@ mod testovi {
             .await
             .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn termin_iz_poziva_i_dolazak_na_servis() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        sqlx::query("INSERT INTO podsjetnik (vozilo_id, razlog, rok_datum) VALUES (?, 'Ulje + filteri', '2026-11-01')")
+            .bind(vid).execute(&pool).await.unwrap();
+        let tid = zakazi_termin_u(&pool, NoviTermin {
+            vozilo_id: vid, datum: "2026-11-26".into(), vrijeme: Some("09:30".into()),
+            opis: "Ulje + filteri".into(), podsjetnik_id: Some(1), danas: "2026-11-20".into(),
+        }).await.unwrap();
+        let (rez, dat): (String, String) = sqlx::query_as("SELECT rezultat_poziva, datum_poziva FROM podsjetnik WHERE id = 1")
+            .fetch_one(&pool).await.unwrap();
+        assert_eq!((rez.as_str(), dat.as_str()), ("dolazi", "2026-11-20"));
+        // kasniji termin za isto vozilo ne smije se zatvoriti servisom od 26.11.
+        zakazi_termin_u(&pool, NoviTermin {
+            vozilo_id: vid, datum: "2027-05-01".into(), vrijeme: None, opis: "".into(), podsjetnik_id: None, danas: "2026-11-20".into(),
+        }).await.unwrap();
+
+        let r = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, false)).await.unwrap();
+        let (st, sid): (String, Option<i64>) = sqlx::query_as("SELECT status, servis_id FROM termin WHERE id = ?")
+            .bind(tid).fetch_one(&pool).await.unwrap();
+        assert_eq!((st.as_str(), sid), ("dosao", Some(r.servis_id)));
+        let kasniji: String = sqlx::query_scalar("SELECT status FROM termin WHERE datum = '2027-05-01'").fetch_one(&pool).await.unwrap();
+        assert_eq!(kasniji, "zakazan");
+        assert!(zakazi_termin_u(&pool, NoviTermin {
+            vozilo_id: vid, datum: "".into(), vrijeme: None, opis: "".into(), podsjetnik_id: None, danas: "2026-11-20".into(),
+        }).await.is_err());
     }
 }

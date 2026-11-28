@@ -1,14 +1,14 @@
 import { useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useToast } from "../app/Toast";
-import { FormaKlijent, prefillIzPretrage, type PocetneVrijednosti } from "../components/FormaKlijent";
+import { BiracVozila } from "../components/BiracVozila";
 import { Ikona } from "../components/Ikona";
 import { Tablica } from "../components/Tablica";
 import { sacuvajServis, type NacinPlacanja } from "../data/komande";
 import { sifarnik, vozilaZaIzbor, type StavkaSifarnika } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { dodajMjesece, fmtDatum, fmtKM, fmtKm, isoDatum, parseBroj, zaPolje } from "../lib/format";
-import { normalizuj, odgovaraVozilu } from "../lib/search";
+import { normalizuj } from "../lib/search";
 import s from "./NoviServis.module.css";
 
 type StavkaUnos = {
@@ -41,8 +41,6 @@ export function NoviServis() {
 
   const [datum, setDatum] = useState(isoDatum());
   const [voziloId, setVoziloId] = useState<number | null>(() => Number(params.get("vozilo")) || null);
-  const [pickQ, setPickQ] = useState(params.get("q") ?? "");
-  const [noviKlijent, setNoviKlijent] = useState<PocetneVrijednosti | null>(null);
 
   const [stavke, setStavke] = useState<StavkaUnos[]>([]);
   const [sifQ, setSifQ] = useState("");
@@ -57,7 +55,6 @@ export function NoviServis() {
   const datumRef = useRef<HTMLInputElement>(null);
 
   const vozilo = vozila.find((v) => v.id === voziloId) ?? null;
-  const pronadjena = vozila.filter((v) => odgovaraVozilu(v, pickQ)).slice(0, 6);
 
   // ── Stavke ──
   function dodajIzSifarnika(x: StavkaSifarnika) {
@@ -211,54 +208,12 @@ export function NoviServis() {
             </button>
           </div>
         ) : (
-          <div className={s.birac}>
-            <div className={s.biracVrh}>
-              <span className={s.biracPitanje}>Koje vozilo?</span>
-              <div className={s.pretraga}>
-                <Ikona ime="search" velicina={18} style={{ position: "absolute", left: 12, top: 12, color: "var(--labela)" }} />
-                <input
-                  className="polje"
-                  autoFocus
-                  value={pickQ}
-                  onChange={(e) => setPickQ(e.target.value)}
-                  placeholder="Upišite registraciju, marku ili ime vlasnika"
-                />
-              </div>
-            </div>
-            <div className={s.rezultati}>
-              {pronadjena.map((v) => (
-                <button key={v.id} className={s.rezultat} onClick={() => { setVoziloId(v.id); setPickQ(""); }}>
-                  <Tablica reg={v.registracija} />
-                  <span className={s.rezultatModel}>{v.model}</span>
-                  <span className={s.rezultatIme}>{v.ime}</span>
-                </button>
-              ))}
-              {pronadjena.length === 0 && (
-                <div className={s.nemaRezultata}>
-                  Nema „{pickQ}“ u knjizi. Ako je novi klijent, upišite ga ispod.
-                </div>
-              )}
-              {noviKlijent ? (
-                <FormaKlijent
-                  voziloObavezno
-                  pocetno={noviKlijent}
-                  onOdustani={() => setNoviKlijent(null)}
-                  onSacuvano={(r) => {
-                    osvjezi();
-                    setVoziloId(r.vozilo_id);
-                    setNoviKlijent(null);
-                    setPickQ("");
-                    toast(`${r.ime} i ${r.registracija} su upisani u knjigu. Nastavite sa servisom.`);
-                  }}
-                />
-              ) : (
-                <button className={s.noviKlijent} onClick={() => setNoviKlijent(prefillIzPretrage(pickQ))}>
-                  <Ikona ime="plus" velicina={18} />
-                  Novi klijent<span className={s.noviKlijentPod}>— upišite ime, telefon i vozilo</span>
-                </button>
-              )}
-            </div>
-          </div>
+          <BiracVozila
+            vozila={vozila}
+            pocetniUpit={params.get("q") ?? ""}
+            nastavak="Nastavite sa servisom."
+            onIzbor={setVoziloId}
+          />
         )}
       </section>
 

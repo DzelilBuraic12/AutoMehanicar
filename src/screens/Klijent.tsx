@@ -5,6 +5,7 @@ import { Ikona } from "../components/Ikona";
 import { KnjigaUpisa } from "../components/KnjigaUpisa";
 import { PoljaForme, type PoljeDef } from "../components/PoljaForme";
 import { Tablica } from "../components/Tablica";
+import { ZakazaniTermini } from "../components/ZakazaniTermini";
 import { obrisiKlijenta } from "../data/komande";
 import { dodajVozilo, klijentDetalj, urediKlijenta, type KlijentDetalj } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
@@ -101,6 +102,7 @@ export function Klijent() {
             <span className={s.podatakLabela}>Telefon</span>
             <span className={s.velikiBroj} style={{ fontSize: 27, lineHeight: 1.2 }}>{k.telefon}</span>
           </div>
+          <ZakazaniTermini klijentId={k.id} zaVozilo={k.vozila.length === 1 ? k.vozila[0].id : undefined} />
           {k.adresa && (
             <div className={s.podatak}>
               <span className={s.podatakLabela}>Adresa</span>

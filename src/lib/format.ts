@@ -69,3 +69,17 @@ export function mnozina(n: number, jedan: string, dvaDoCetiri: string, pet: stri
   if (d >= 2 && d <= 4 && (s < 12 || s > 14)) return dvaDoCetiri;
   return pet;
 }
+
+/** "2026-12-15" → "Utorak, 15. decembar" (bez godine ako je tekuća) */
+export function fmtDan(iso: string): string {
+  const d = new Date(iso + "T00:00:00");
+  const s = fmtDugiDatum(d);
+  return d.getFullYear() === new Date().getFullYear() ? s.replace(/ \d{4}\.$/, "") : s;
+}
+
+/** Datum za n dana od danas, ISO */
+export function zaDana(n: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return isoDatum(d);
+}

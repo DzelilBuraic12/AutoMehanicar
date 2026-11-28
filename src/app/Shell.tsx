@@ -5,7 +5,8 @@ import { db } from "../data/db";
 import { trebaLozinka, ucitajPostavke, ZOOM } from "../data/postavke";
 import { ubaciPrimjerPodatke } from "../data/seed";
 import { napraviKopiju } from "../data/sistem";
-import { podsjetnici } from "../data/upiti";
+import { podsjetnici, termini } from "../data/upiti";
+import { isoDatum } from "../lib/format";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { Prijava } from "../screens/Prijava";
 import { Sidebar } from "./Sidebar";
@@ -51,6 +52,9 @@ export function Shell() {
   const danaPrije = p?.dana_prije ?? 7;
   const { podaci: pozivi = [] } = useUpit(() => podsjetnici(danaPrije), [danaPrije]);
   const trebaNazvati = pozivi.filter((x) => x.grupa !== "kasnije" && !x.nazvanDanas).length;
+  const { podaci: sviTermini = [] } = useUpit(() => termini());
+  const danasIso = isoDatum();
+  const terminaDanas = sviTermini.filter((t) => t.status === "zakazan" && t.datum === danasIso).length;
 
   if (!p || zakljucano === null) return null;
   if (zakljucano && p.lozinka_hash) return <Prijava hash={p.lozinka_hash} onUlaz={() => setZakljucano(false)} />;
@@ -60,6 +64,7 @@ export function Shell() {
       <div style={{ height: "100%", display: "flex" }}>
         <Sidebar
           trebaNazvati={trebaNazvati}
+          terminaDanas={terminaDanas}
           lozinkaUkljucena={p.trazi_lozinku && !!p.lozinka_hash}
           onZakljucaj={() => setZakljucano(true)}
         />

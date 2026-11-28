@@ -198,6 +198,18 @@ async function ubaci(): Promise<boolean> {
   });
 
   q.push(`INSERT INTO podsjetnik (vozilo_id, razlog, rok_datum, rok_km) VALUES ${POD.map(values).join(",\n")};`);
+  // Primjer-termini relativno na danas: danas u 10:00, za 3 dana, za 17 dana.
+  const za = (n: number) => {
+    const t = new Date();
+    t.setDate(t.getDate() + n);
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  };
+  const TERMINI: Red[] = [
+    [12, za(0), "10:00", "Dijagnostika — pali lampica motora"],
+    [9, za(3), "08:30", "Veliki servis"],
+    [11, za(17), null, "Priprema za tehnički pregled"],
+  ];
+  q.push(`INSERT INTO termin (vozilo_id, datum, vrijeme, opis) VALUES ${TERMINI.map(values).join(",\n")};`);
   q.push("COMMIT;");
 
   try {

@@ -47,3 +47,15 @@ export const upisiUplate = (uplate: { servis_id: number; iznos: number | null }[
 
 export const sacuvajCijene = (cijene: { stavka_id: number; cijena: number }[]) =>
   invoke<void>("sacuvaj_cijene", { cijene });
+
+export type NoviTermin = {
+  vozilo_id: number;
+  datum: string;
+  vrijeme: string | null;
+  opis: string;
+  podsjetnik_id: number | null;
+  danas: string;
+};
+
+/** Zakaži termin; ako je iz poziva (podsjetnik_id), poziv se upiše kao „Dolazi“. */
+export const zakaziTermin = (t: NoviTermin) => invoke<number>("zakazi_termin", { t });

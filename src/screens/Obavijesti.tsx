@@ -65,7 +65,7 @@ export function Obavijesti() {
 function Red({ p, onKlik }: { p: Poziv; onKlik: () => void }) {
   const [rok, pod] = podijeliRok(p.opisRoka);
   const [stanje, boja] = p.rezultat
-    ? [labelaPoziva(p.rezultat, p.datumPoziva), "var(--zeleno)"]
+    ? [labelaPoziva(p.rezultat, p.datumPoziva, p.terminDatum), "var(--zeleno)"]
     : p.grupa === "kasnije"
       ? ["Čeka rok", "var(--labela)"]
       : ["Treba nazvati", "var(--bakar-hover)"];

@@ -2,19 +2,23 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Ikona } from "../components/Ikona";
 import { Tablica } from "../components/Tablica";
+import { useToast } from "../app/Toast";
+import { zakaziTermin } from "../data/komande";
+import { RedTermina } from "./Termini";
 import { usePostavke } from "../data/postavke";
 import {
   IZBORI_POZIVA,
   labelaPoziva,
   podsjetnici,
   statistikaPregleda,
+  termini,
   upisiPoziv,
   zadnjiServisi,
   type Poziv,
   type RezultatPoziva,
 } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
-import { fmtDatum, fmtDugiDatum, fmtKM, fmtKm, fmtMjesec } from "../lib/format";
+import { fmtDatum, fmtDugiDatum, fmtKM, fmtKm, fmtMjesec, isoDatum, zaDana } from "../lib/format";
 import s from "./Pregled.module.css";
 
 const CRVENO = "var(--crveno)";
@@ -36,6 +40,8 @@ export function Pregled() {
   const { podaci: stat } = useUpit(() => statistikaPregleda());
   const { podaci: pozivi = [] } = useUpit(() => podsjetnici(danaPrije), [danaPrije]);
   const { podaci: zadnji = [] } = useUpit(() => zadnjiServisi(6));
+  const { podaci: sviTermini = [] } = useUpit(() => termini());
+  const danasDolaze = sviTermini.filter((t) => t.datum === isoDatum());
 
   const zaZvati = pozivi.filter((p) => p.grupa !== "kasnije");
   const preostalo = zaZvati.filter((p) => !p.nazvanDanas).length;
@@ -105,6 +111,20 @@ export function Pregled() {
         ))}
       </div>
 
+      {danasDolaze.length > 0 && (
+        <section className={s.sekcija}>
+          <div className={s.tabelaNaslov}>
+            <h2>Danas dolaze</h2>
+            <button className={s.linkSvi} onClick={() => navigate("/termini")}>Svi termini →</button>
+          </div>
+          <div className={s.lista}>
+            {danasDolaze.map((t) => (
+              <RedTermina key={t.id} t={t} danas={isoDatum()} kompaktno />
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className={s.sekcija}>
         <div className={s.sekcijaNaslov}>
           <h2>{naslovPoziva(preostalo)}</h2>
@@ -160,13 +180,33 @@ export function Pregled() {
 
 function RedPoziva({ p }: { p: Poziv }) {
   const navigate = useNavigate();
+  const toast = useToast();
   const [otvoreno, setOtvoreno] = useState(false);
+  /** „Dolazi“ → pita kada (datum, vrijeme) i zakaže termin. */
+  const [kada, setKada] = useState<{ datum: string; vrijeme: string } | null>(null);
   const zatamni = p.nazvanDanas ? 0.45 : 1;
 
   async function upisi(r: RezultatPoziva | null) {
     await upisiPoziv(p.id, r);
     setOtvoreno(false);
+    setKada(null);
     osvjezi();
+  }
+
+  async function zakazi() {
+    if (!kada?.datum) return;
+    await zakaziTermin({
+      vozilo_id: p.vozilo_id,
+      datum: kada.datum,
+      vrijeme: kada.vrijeme || null,
+      opis: p.razlog,
+      podsjetnik_id: p.id,
+      danas: isoDatum(),
+    });
+    setOtvoreno(false);
+    setKada(null);
+    osvjezi();
+    toast(`Zakazano: ${p.ime} dolazi ${fmtDatum(kada.datum)}${kada.vrijeme ? ` u ${kada.vrijeme}` : ""}. Vidite ga u Terminima.`);
   }
 
   return (
@@ -196,7 +236,7 @@ function RedPoziva({ p }: { p: Poziv }) {
             <div className={s.gotovo}>
               <span className={s.gotovoLabela}>
                 <Ikona ime="check" velicina={15} />
-                {labelaPoziva(p.rezultat, p.datumPoziva)}
+                {labelaPoziva(p.rezultat, p.datumPoziva, p.terminDatum)}
               </span>
               {p.rezultat !== "uradjeno" && (
                 <button className={s.ponisti} onClick={() => upisi(null)}>Poništi</button>
@@ -213,12 +253,44 @@ function RedPoziva({ p }: { p: Poziv }) {
           )}
         </div>
       </div>
-      {otvoreno && !p.nazvanDanas && (
+      {otvoreno && !p.nazvanDanas && !kada && (
         <div className={s.izbori}>
           <span className={s.izboriPitanje}>Šta je rekao?</span>
           {IZBORI_POZIVA.map(([kljuc, labela]) => (
-            <button key={kljuc} className={s.pilula} onClick={() => upisi(kljuc)}>{labela}</button>
+            <button
+              key={kljuc}
+              className={s.pilula}
+              onClick={() => (kljuc === "dolazi" ? setKada({ datum: zaDana(1), vrijeme: "" }) : upisi(kljuc))}
+            >
+              {labela}
+            </button>
           ))}
+        </div>
+      )}
+      {otvoreno && kada && (
+        <div className={s.izbori}>
+          <span className={s.izboriPitanje}>Kada dolazi?</span>
+          <input
+            type="date"
+            className="polje"
+            aria-label="Datum dolaska"
+            style={{ width: 170, height: 38 }}
+            min={isoDatum()}
+            value={kada.datum}
+            onChange={(e) => e.target.value && setKada({ ...kada, datum: e.target.value })}
+          />
+          <input
+            type="time"
+            className="polje"
+            aria-label="Vrijeme dolaska"
+            style={{ width: 120, height: 38 }}
+            value={kada.vrijeme}
+            onChange={(e) => setKada({ ...kada, vrijeme: e.target.value })}
+          />
+          <button className="dugme-primarno" style={{ height: 38, fontSize: 14.5, padding: "0 15px" }} onClick={zakazi}>
+            Zakaži termin
+          </button>
+          <button className={s.pilula} onClick={() => upisi("dolazi")}>Bez datuma</button>
         </div>
       )}
     </div>

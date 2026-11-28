@@ -10,6 +10,7 @@ import s from "./Sidebar.module.css";
 const NAV: { put: string; labela: string; ikona: ImeIkone }[] = [
   { put: "/", labela: "Pregled", ikona: "home" },
   { put: "/novi-servis", labela: "Novi servis", ikona: "plus" },
+  { put: "/termini", labela: "Termini", ikona: "calendar" },
   { put: "/servisi", labela: "Servisi i fakture", ikona: "invoice" },
   { put: "/klijenti", labela: "Klijenti", ikona: "users" },
   { put: "/stavke", labela: "Stavke i cijene", ikona: "wrench" },
@@ -20,11 +21,13 @@ const NAV: { put: string; labela: string; ikona: ImeIkone }[] = [
 type Props = {
   /** Broj klijenata koje treba nazvati — bedž na „Obavijesti“. */
   trebaNazvati: number;
+  /** Broj termina danas (još nisu došli) — bedž na „Termini“. */
+  terminaDanas: number;
   lozinkaUkljucena: boolean;
   onZakljucaj: () => void;
 };
 
-export function Sidebar({ trebaNazvati, lozinkaUkljucena, onZakljucaj }: Props) {
+export function Sidebar({ trebaNazvati, terminaDanas, lozinkaUkljucena, onZakljucaj }: Props) {
   const navigate = useNavigate();
 
   return (
@@ -46,6 +49,7 @@ export function Sidebar({ trebaNazvati, lozinkaUkljucena, onZakljucaj }: Props) 
             <Ikona ime={n.ikona} velicina={19} />
             <span className={s.labela}>{n.labela}</span>
             {n.put === "/obavijesti" && trebaNazvati > 0 && <span className={s.bedz}>{trebaNazvati}</span>}
+            {n.put === "/termini" && terminaDanas > 0 && <span className={s.bedz}>{terminaDanas}</span>}
           </NavLink>
         ))}
       </nav>

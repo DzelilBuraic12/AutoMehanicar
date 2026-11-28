@@ -103,6 +103,8 @@ export type Poziv = {
   opisRoka: string;
   rezultat: StanjePoziva | null;
   datumPoziva: string | null;
+  /** Datum zakazanog termina iz ovog poziva („Dolazi 15.12.“). */
+  terminDatum: string | null;
   /** Poziv obavljen (ili servis urađen) danas — red se prikazuje zatamnjen sa „Poništi“. */
   nazvanDanas: boolean;
   klijent_id: number;
@@ -133,6 +135,7 @@ type RedPodsjetnika = {
   zadnji_datum: string | null;
   zadnji_km: number | null;
   uradjen_datum: string | null;
+  termin_datum: string | null;
 };
 
 /** Da li poziv od ranije još važi (pa ga ne treba ponovo zvati)? */
@@ -155,7 +158,8 @@ export async function podsjetnici(
     SELECT p.id, p.razlog, p.rok_datum, p.rok_km, p.rezultat_poziva, p.datum_poziva,
            k.id AS klijent_id, k.ime, k.telefon,
            v.id AS vozilo_id, v.registracija, v.model, v.km AS vozilo_km, v.prosjek_km_god,
-           z.datum AS zadnji_datum, z.km AS zadnji_km, u.datum AS uradjen_datum
+           z.datum AS zadnji_datum, z.km AS zadnji_km, u.datum AS uradjen_datum,
+           (SELECT MIN(datum) FROM termin WHERE podsjetnik_id = p.id AND status = 'zakazan') AS termin_datum
     FROM podsjetnik p
     JOIN vozilo v ON v.id = p.vozilo_id AND v.obrisan_at IS NULL
     JOIN klijent k ON k.id = v.klijent_id AND k.obrisan_at IS NULL
@@ -192,6 +196,7 @@ export async function podsjetnici(
       rezultat: uradjenDanas ? "uradjeno" : nazvanDanas || pozivVazi ? r.rezultat_poziva : null,
       nazvanDanas,
       datumPoziva: r.datum_poziva,
+      terminDatum: r.termin_datum,
       klijent_id: r.klijent_id,
       ime: r.ime,
       telefon: r.telefon,
@@ -208,8 +213,9 @@ export async function podsjetnici(
 }
 
 /** Tekst rezultata poziva: „Dolazi na servis“, „Zvati opet 27.12.“, „Urađeno danas“ … */
-export function labelaPoziva(r: StanjePoziva, datumPoziva?: string | null): string {
+export function labelaPoziva(r: StanjePoziva, datumPoziva?: string | null, terminDatum?: string | null): string {
   if (r === "uradjeno") return "Urađeno danas";
+  if (r === "dolazi" && terminDatum) return `Dolazi ${fmtDatum(terminDatum).slice(0, 6)}`;
   if (r === "mjesec") {
     const d = datumPoziva ? new Date(datumPoziva + "T00:00:00") : new Date();
     d.setDate(d.getDate() + 30);
@@ -630,4 +636,60 @@ export async function prometPoMjesecima(): Promise<MjesecPrometa[]> {
     FROM sv LEFT JOIN st ON st.servis_id = sv.id
     GROUP BY mjesec
     ORDER BY mjesec`);
+}
+
+// ───────────── Termini ─────────────
+
+export type Termin = {
+  id: number;
+  datum: string;
+  vrijeme: string | null;
+  opis: string;
+  status: "zakazan" | "dosao" | "otkazan";
+  podsjetnik_id: number | null;
+  servis_id: number | null;
+  vozilo_id: number;
+  registracija: string;
+  model: string;
+  klijent_id: number;
+  ime: string;
+  telefon: string;
+};
+
+const TERMIN_SQL = `
+  SELECT t.id, t.datum, t.vrijeme, t.opis, t.status, t.podsjetnik_id, t.servis_id,
+         v.id AS vozilo_id, v.registracija, v.model, k.id AS klijent_id, k.ime, k.telefon
+  FROM termin t
+  JOIN vozilo v ON v.id = t.vozilo_id AND v.obrisan_at IS NULL
+  JOIN klijent k ON k.id = v.klijent_id AND k.obrisan_at IS NULL`;
+
+/** Svi zakazani termini (i propušteni), plus oni koji su danas došli. */
+export async function termini(danas = isoDatum()): Promise<Termin[]> {
+  const d = await db();
+  return d.select<Termin[]>(
+    `${TERMIN_SQL}
+     WHERE t.status = 'zakazan' OR (t.status = 'dosao' AND t.datum = $1)
+     ORDER BY t.datum, COALESCE(t.vrijeme, '99:99'), t.id`,
+    [danas],
+  );
+}
+
+/** Zakazani termini jednog vozila ili klijenta (za stranice Vozilo i Klijent). */
+export async function zakazaniTermini(p: { vozilo_id?: number; klijent_id?: number }): Promise<Termin[]> {
+  const d = await db();
+  const [uslov, vrijednost] = p.vozilo_id ? ["v.id = $1", p.vozilo_id] : ["k.id = $1", p.klijent_id];
+  return d.select<Termin[]>(
+    `${TERMIN_SQL} WHERE t.status = 'zakazan' AND ${uslov} ORDER BY t.datum, COALESCE(t.vrijeme, '99:99')`,
+    [vrijednost],
+  );
+}
+
+export async function pomjeriTermin(id: number, datum: string, vrijeme: string | null) {
+  const d = await db();
+  await d.execute("UPDATE termin SET datum = $1, vrijeme = $2 WHERE id = $3", [datum, vrijeme || null, id]);
+}
+
+export async function otkaziTermin(id: number) {
+  const d = await db();
+  await d.execute("UPDATE termin SET status = 'otkazan' WHERE id = $1 AND status = 'zakazan'", [id]);
 }

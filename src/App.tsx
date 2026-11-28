@@ -9,6 +9,7 @@ import { Postavke } from "./screens/Postavke";
 import { Pregled } from "./screens/Pregled";
 import { ServisiFakture } from "./screens/ServisiFakture";
 import { Stavke } from "./screens/Stavke";
+import { Termini } from "./screens/Termini";
 import { Vozilo } from "./screens/Vozilo";
 
 export default function App() {
@@ -18,6 +19,7 @@ export default function App() {
         <Route element={<Shell />}>
           <Route index element={<Pregled />} />
           <Route path="novi-servis" element={<NoviServis />} />
+          <Route path="termini" element={<Termini />} />
           <Route path="faktura/:id" element={<Faktura />} />
           <Route path="servisi" element={<ServisiFakture />} />
           <Route path="klijenti" element={<Klijenti />} />

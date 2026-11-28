@@ -137,6 +137,24 @@ SELECT * FROM (VALUES
 WHERE NOT EXISTS (SELECT 1 FROM stavka);
 "#;
 
+/// Zakazani termini: ko kad dolazi na servis. Vezani za vozilo (vlasnik se zna preko vozila).
+/// status: zakazan → dosao (upisan servis) ili otkazan.
+pub const SHEMA_V4: &str = r#"
+CREATE TABLE termin (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    vozilo_id     INTEGER NOT NULL REFERENCES vozilo(id),
+    datum         TEXT NOT NULL,
+    vrijeme       TEXT,
+    opis          TEXT NOT NULL DEFAULT '',
+    podsjetnik_id INTEGER REFERENCES podsjetnik(id),
+    status        TEXT NOT NULL DEFAULT 'zakazan' CHECK (status IN ('zakazan','dosao','otkazan')),
+    servis_id     INTEGER REFERENCES servis(id),
+    kreiran_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE INDEX termin_datum ON termin(datum);
+CREATE INDEX termin_vozilo ON termin(vozilo_id);
+"#;
+
 pub mod komande;
 pub mod sistem;
 pub mod stampa;
@@ -162,6 +180,12 @@ pub fn run() {
             sql: SHEMA_V3,
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 4,
+            description: "termini",
+            sql: SHEMA_V4,
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()
@@ -182,6 +206,7 @@ pub fn run() {
             komande::obrisi_upis,
             komande::upisi_uplate,
             komande::sacuvaj_cijene,
+            komande::zakazi_termin,
             sistem::hash_lozinke,
             sistem::provjeri_lozinku,
             sistem::lista_stampaca,

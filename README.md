@@ -1,7 +1,8 @@
 # Servisna knjiga — Autoservis Arnel
 
 Desktop aplikacija za mali autoservis: klijenti i vozila, servisna knjiga, fakture (bez PDV-a),
-dugovi i uplate, podsjetnici koga treba nazvati, šifarnik usluga i dijelova, lozinka i rezervne kopije.
+dugovi i uplate, podsjetnici koga treba nazvati, zakazani termini, promet po mjesecima,
+šifarnik usluga i dijelova, lozinka, rezervne kopije i direktna štampa (Windows).
 
 **Tehnologija:** Tauri 2 (Rust) + React 19 + TypeScript + Vite, SQLite baza.
 **Dizajn i specifikacija:** `~/Documents/dizajnovi/arnel/design_handoff_servisna_knjiga/`
@@ -20,7 +21,8 @@ U produkciji baza kreće prazna.
 ## Testovi
 
 ```bash
-cargo test --lib --manifest-path src-tauri/Cargo.toml
+npm test            # Rust testovi + automatski test cijele aplikacije
+npm run test:e2e    # samo test aplikacije (Chromium + pravi Rust kod), snimci u tests/e2e/rezultati/
 ```
 
 Testiraju snimanje servisa, fakture, uplate, storno, brisanje, cijene, lozinku i rezervne kopije.
@@ -45,8 +47,8 @@ Kopija se pravi automatski pri pokretanju i zatvaranju; čuva se zadnjih 30.
 ```
 src/
   app/         Shell (lozinka, zoom, kopija pri pokretanju), Sidebar (+ pretraga), Toast
-  screens/     Pregled, NoviServis, Faktura, ServisiFakture, Klijenti, Klijent, Vozilo,
-               Stavke, Obavijesti, Postavke, Prijava
+  screens/     Pregled, NoviServis, Termini, Faktura, ServisiFakture (+ PrometPoMjesecima),
+               Klijenti, Klijent, Vozilo, Stavke, Obavijesti, Postavke, Prijava
   components/  Tablica (BiH), FakturaA4, KnjigaUpisa, FormaKlijent, Tabovi, PoljaForme, Ikona
   data/        db.ts, upiti.ts (SQL), komande.ts + sistem.ts (pozivi Rusta),
                postavke.ts (store), seed.ts, useUpit.ts
@@ -55,6 +57,8 @@ src-tauri/src/
   lib.rs       shema baze (migracije), registracija komandi, kopija pri zatvaranju
   komande.rs   izmjene u transakcijama: servis, klijent, uplate, storno, brisanje, cijene
   sistem.rs    lozinka (argon2), štampači, rezervne kopije
+  stampa.rs    direktna štampa i PDF preko WebView2 (Windows)
+src-tauri/examples/most.rs   most za automatski test (tests/e2e)
 ```
 
 ## Poslovna pravila (ukratko)
