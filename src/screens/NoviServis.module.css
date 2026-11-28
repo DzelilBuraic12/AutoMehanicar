@@ -167,7 +167,7 @@
 }
 .stavkaPolje:focus { outline: 2px solid var(--bakar); outline-offset: -1px; }
 .stavkaSufiks { position: absolute; right: 10px; top: 10px; font-size: 13.5px; color: var(--labela); }
-.stavkaIznos { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stavkaIznos { text-align: right; font-weight: 600; }
 .ukloni {
   width: 34px;
   height: 34px;

@@ -3,7 +3,7 @@ use tauri_plugin_sql::{Migration, MigrationKind};
 
 /// Shema baze — prema README (design_handoff_servisna_knjiga v3, „Model podataka“).
 /// Novac se čuva kao REAL u KM, datumi kao ISO tekst (YYYY-MM-DD).
-const SHEMA_V1: &str = r#"
+pub const SHEMA_V1: &str = r#"
 CREATE TABLE klijent (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     ime         TEXT NOT NULL,
@@ -102,7 +102,7 @@ CREATE INDEX podsjetnik_vozilo ON podsjetnik(vozilo_id);
 
 /// Šifarnik: kratki naziv za brze pilule u Novom servisu („+ Zamjena ulja“) i
 /// zadana količina (npr. ulje 4,5 l). `cesta` > 0 je redoslijed pilule.
-const SHEMA_V2: &str = r#"
+pub const SHEMA_V2: &str = r#"
 ALTER TABLE stavka ADD COLUMN kratko TEXT;
 ALTER TABLE stavka ADD COLUMN zadana_kolicina REAL NOT NULL DEFAULT 1;
 "#;
@@ -110,7 +110,7 @@ ALTER TABLE stavka ADD COLUMN zadana_kolicina REAL NOT NULL DEFAULT 1;
 /// Početni šifarnik (usluge i dijelovi sa cijenama iz prototipa) — ubacuje se SAMO ako je
 /// šifarnik prazan, pa nikad ne dira stavke koje je korisnik već upisao. Cijene se mijenjaju
 /// u „Stavke i cijene“.
-const SHEMA_V3: &str = r#"
+pub const SHEMA_V3: &str = r#"
 INSERT INTO stavka (id, sifra, naziv, vrsta, jm, cijena, interval_mj, interval_km, razlog, cesta, kratko, zadana_kolicina)
 SELECT * FROM (VALUES
     (1, '001', 'Zamjena motornog ulja i filtera', 'rad', 'usl.', 25, 12, 10000, 'Ulje + filteri', 1, 'Zamjena ulja', 1),

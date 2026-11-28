@@ -73,7 +73,7 @@ pub async fn lista_stampaca() -> Rezultat<Vec<Stampac>> {
 // Kopija = `VACUUM INTO` (konzistentna kopija cijele baze, i dok aplikacija radi).
 // Naziv: „Servisna knjiga 2026-11-28 08-12-05 pokretanje.db“. Čuva se zadnjih 30.
 
-const PREFIKS: &str = "Servisna knjiga ";
+pub const PREFIKS: &str = "Servisna knjiga ";
 const CUVAJ_KOPIJA: usize = 30;
 const TABELE: [&str; 8] = ["klijent", "vozilo", "faktura", "servis", "stavka", "servis_stavka", "uplata", "podsjetnik"];
 
@@ -146,7 +146,7 @@ fn procitaj_kopiju(p: &Path) -> Option<Kopija> {
     })
 }
 
-fn kopije_u(folder: &Path) -> Vec<Kopija> {
+pub fn kopije_u(folder: &Path) -> Vec<Kopija> {
     let mut v: Vec<Kopija> = std::fs::read_dir(folder)
         .map(|d| d.filter_map(|e| e.ok()).filter_map(|e| procitaj_kopiju(&e.path())).collect())
         .unwrap_or_default();

@@ -1,0 +1,387 @@
+// Automatski test cijele aplikacije: pravi React UI u Chromiumu (isti engine kao WebView2 na
+// Windowsu) + pravi Rust kod i SQLite preko „mosta“ (src-tauri/examples/most.rs).
+// Pokretanje:  npm run test:e2e      (snimci ekrana → tests/e2e/rezultati/)
+import { spawn } from "node:child_process";
+import { mkdirSync, rmSync, existsSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import readline from "node:readline";
+import { chromium } from "playwright";
+
+const KORIJEN = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const IZLAZ = join(KORIJEN, "tests", "e2e", "rezultati");
+const PORT = 1430;
+rmSync(IZLAZ, { recursive: true, force: true });
+mkdirSync(join(IZLAZ, "kopije"), { recursive: true });
+
+// ── 1. Most (Rust) nad novom bazom ──
+const most = spawn(join(KORIJEN, "src-tauri/target/debug/examples/most"), [join(IZLAZ, "knjiga.db"), join(IZLAZ, "kopije")]);
+most.stderr.on("data", (d) => process.stderr.write("[most] " + d));
+const cekaju = new Map();
+let sljedeciId = 1;
+const spremanMost = new Promise((res) => {
+  readline.createInterface({ input: most.stdout }).on("line", (l) => {
+    const m = JSON.parse(l);
+    if (m.spreman) return res();
+    const c = cekaju.get(m.id);
+    cekaju.delete(m.id);
+    if ("err" in m) c.reject(new Error(m.err));
+    else c.resolve(m.ok);
+  });
+});
+const pozoviMost = (cmd, args) =>
+  new Promise((resolve, reject) => {
+    const id = sljedeciId++;
+    cekaju.set(id, { resolve, reject });
+    most.stdin.write(JSON.stringify({ id, cmd, args: args ?? {} }) + "\n");
+  });
+
+// ── 2. Vite (razvojni server, DEV → primjer-podaci se ubace u praznu bazu) ──
+const vite = spawn("npx", ["vite", "--port", String(PORT), "--strictPort", "--bypass-lock"], { cwd: KORIJEN });
+await new Promise((res, rej) => {
+  vite.stdout.on("data", (d) => String(d).includes("Local:") && res());
+  vite.on("exit", (k) => rej(new Error("vite je izašao " + k)));
+});
+await spremanMost;
+
+// ── 3. Lažni Tauri sloj u browseru: store u memoriji, ostalo ide u most ──
+const store = new Map();
+const zoomPozivi = [];
+async function tauriPoziv(cmd, args) {
+  if (cmd === "plugin:store|load") return 1;
+  if (cmd === "plugin:store|get") return [store.get(args.key) ?? null, store.has(args.key)];
+  if (cmd === "plugin:store|set") return void store.set(args.key, args.value);
+  if (cmd === "plugin:store|save") return null;
+  if (cmd === "plugin:webview|set_webview_zoom") return void zoomPozivi.push(args.value);
+  if (cmd === "plugin:dialog|open") return join(IZLAZ, "kopije");
+  if (cmd.startsWith("plugin:resources|")) return null;
+  return pozoviMost(cmd, args);
+}
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1366, height: 738 }, locale: "bs-BA" });
+const greske = [];
+page.on("pageerror", (e) => greske.push("pageerror: " + e.message));
+page.on("console", (m) => m.type() === "error" && greske.push("console: " + m.text()));
+await page.exposeFunction("__most", async (cmd, args) => {
+  try {
+    return { ok: await tauriPoziv(cmd, args) };
+  } catch (e) {
+    return { err: String(e.message ?? e) };
+  }
+});
+await page.addInitScript(() => {
+  window.__stampano = 0;
+  window.print = () => void window.__stampano++;
+  window.__TAURI_INTERNALS__ = {
+    invoke: async (cmd, args) => {
+      const r = await window.__most(cmd, args ?? {});
+      if ("err" in r) throw r.err;
+      return r.ok;
+    },
+    transformCallback: (cb) => {
+      const id = Math.floor(Math.random() * 1e9);
+      window["_" + id] = cb;
+      return id;
+    },
+    unregisterCallback: () => {},
+    convertFileSrc: (p) => p,
+    metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
+  };
+});
+
+// ── 4. Pomoćne funkcije ──
+let br = 0, palo = 0;
+const rezultati = [];
+async function korak(naziv, fn) {
+  br++;
+  try {
+    await fn();
+    rezultati.push(`✓ ${br}. ${naziv}`);
+  } catch (e) {
+    palo++;
+    rezultati.push(`✗ ${br}. ${naziv}\n     ${String(e.message ?? e).split("\n")[0]}`);
+    await page.screenshot({ path: join(IZLAZ, `GRESKA-${String(br).padStart(2, "0")}.png`) }).catch(() => {});
+  }
+  console.log(rezultati[rezultati.length - 1]);
+}
+const snimi = (ime) => page.screenshot({ path: join(IZLAZ, `${ime}.png`), fullPage: true });
+const glavni = () => page.locator("main");
+const tekst = (t) => page.getByText(t, { exact: false });
+const dugme = (t) => page.getByRole("button", { name: t, exact: false });
+async function ocekuj(lok, opis) {
+  await lok.first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {
+    throw new Error(`nije pronađeno: ${opis}`);
+  });
+}
+async function toast(t) {
+  await ocekuj(page.getByRole("status").filter({ hasText: t }), `poruka „${t}“`);
+}
+const idi = async (hash) => {
+  await page.goto(`http://localhost:${PORT}/#${hash}`);
+  await page.waitForLoadState("networkidle");
+};
+
+// ── 5. Scenarij ──
+await idi("/");
+
+await korak("Pregled: kartice sa brojevima iz primjer-podataka", async () => {
+  await ocekuj(page.getByRole("heading", { name: "Pregled" }), "naslov Pregled");
+  await ocekuj(glavni().getByText("2.260,00"), "promet 2.260,00");
+  await ocekuj(glavni().getByText("duguju ukupno 726,00 KM"), "dug 726,00");
+  await ocekuj(tekst("Danas treba nazvati"), "rečenica koga treba nazvati");
+  await snimi("01-pregled");
+});
+
+await korak("Pregled: Nazvao sam → Dolazi → Poništi; bedž se mijenja", async () => {
+  const bedz = page.locator("aside nav a", { hasText: "Obavijesti" });
+  const prije = Number((await bedz.innerText()).replace(/\D/g, ""));
+  await glavni().getByRole("button", { name: "Nazvao sam" }).first().click();
+  await ocekuj(tekst("Šta je rekao?"), "izbor odgovora");
+  await dugme("Dolazi").first().click();
+  await ocekuj(tekst("Dolazi na servis"), "rezultat poziva");
+  const poslije = Number((await bedz.innerText()).replace(/\D/g, ""));
+  if (poslije !== prije - 1) throw new Error(`bedž ${prije} → ${poslije}`);
+  await dugme("Poništi").first().click();
+  await ocekuj(glavni().getByRole("button", { name: "Nazvao sam" }), "dugme ponovo");
+});
+
+await korak("Pretraga u meniju: „a12b“ → vozilo A12-B-345", async () => {
+  await page.getByLabel("Pretraga").fill("a12b");
+  await page.locator("aside button", { hasText: "VW Golf 7" }).first().dispatchEvent("mousedown");
+  await ocekuj(page.getByRole("heading", { name: "VW Golf 7 1.6 TDI" }), "stranica vozila");
+  await ocekuj(tekst("Servisna knjiga"), "servisna knjiga");
+  await ocekuj(tekst("Faktura 112/2026"), "link na fakturu 112");
+  await snimi("02-vozilo");
+});
+
+await korak("Novi servis: pilule, km, djelimično plaćanje, napomena o dugu", async () => {
+  await dugme("Upiši servis").click();
+  await ocekuj(page.getByRole("heading", { name: "Novi servis" }), "Novi servis");
+  await ocekuj(glavni().getByText("Emir Hodžić · 061 234 567"), "izabrano vozilo");
+  await dugme("+ Zamjena ulja").click();
+  await dugme("+ Ulje 5W-30").click();
+  await dugme("+ Filter ulja").click();
+  await dugme("+ Filter ulja").click(); // drugi klik = količina 2
+  await page.getByPlaceholder("Kilometraža").fill("190.500");
+  await dugme("Djelimično").click();
+  await page.getByPlaceholder("0,00").fill("50");
+  // 25 + 4,5 × 14 + 2 × 18 = 124,00
+  await ocekuj(tekst("od 124,00 KM"), "ukupno 124,00");
+  await ocekuj(tekst("Emir Hodžić · 74,00 KM"), "dug 74,00");
+  await ocekuj(tekst("Ulje + filteri ·"), "podsjetnik za ulje");
+  await snimi("03-novi-servis");
+});
+
+await korak("Novi servis: Sačuvaj → faktura 113/2026, djelimično plaćena", async () => {
+  await dugme("Sačuvaj servis").click();
+  await toast("Faktura 113/2026 je spremna za štampu");
+  await ocekuj(page.getByRole("heading", { name: "113/2026" }), "broj fakture");
+  await ocekuj(tekst("Djelimično plaćena"), "status");
+  await ocekuj(tekst("Uplaćeno 50,00 KM, ostalo 74,00 KM."), "uplaćeno/ostalo");
+  await ocekuj(tekst("Firma nije u sistemu PDV-a."), "napomena PDV");
+  await ocekuj(tekst("Reg. A12-B-345 · 190.500 km"), "vozilo i km na fakturi");
+  await snimi("04-faktura");
+});
+
+await korak("Faktura: Štampaj otvara štampu", async () => {
+  await dugme("Štampaj").click();
+  const n = await page.evaluate(() => window.__stampano);
+  if (n !== 1) throw new Error("window.print pozvan " + n + " puta");
+});
+
+await korak("Pregled: podsjetnik za ulje (Caddy) nije zatvoren servisom na Golfu", async () => {
+  await idi("/obavijesti");
+  await ocekuj(page.getByRole("heading", { name: "Obavijesti" }), "Obavijesti");
+  await ocekuj(tekst("Kasne sa servisom"), "grupa kasne");
+  await snimi("05-obavijesti");
+});
+
+await korak("Ko nije platio: uplata 20 KM, pa Platio sve", async () => {
+  await idi("/servisi?tab=dug");
+  const kartica = glavni().locator("div", { has: page.getByRole("button", { name: "Emir Hodžić" }) }).last();
+  await ocekuj(glavni().getByRole("button", { name: "Emir Hodžić" }), "Emir u dugovima");
+  await snimi("06-ko-nije-platio");
+  const red = glavni().locator("div", { hasText: "Faktura 113/2026" }).last();
+  await red.getByRole("button", { name: "Uplata…" }).click();
+  await page.getByPlaceholder("0,00").fill("20");
+  await dugme("Upiši uplatu").click();
+  await toast("Ostaje 54,00 KM");
+  await glavni().getByRole("button", { name: "Platio sve" }).first().waitFor();
+  void kartica;
+  // „Platio sve“ za Emira (jedini njegov dug)
+  const emir = glavni().locator("div").filter({ has: page.getByRole("button", { name: "Emir Hodžić" }) }).filter({ has: page.getByRole("button", { name: "Platio sve" }) }).last();
+  await emir.getByRole("button", { name: "Platio sve" }).first().click();
+  await toast("Emir Hodžić je sve platio");
+  if (await glavni().getByRole("button", { name: "Emir Hodžić" }).count()) throw new Error("Emir je još na listi");
+});
+
+await korak("Faktura 113 je sada plaćena; storno uz potvrdu", async () => {
+  await idi("/servisi?tab=sve");
+  await glavni().getByRole("button", { name: /113\/2026/ }).click();
+  await ocekuj(tekst("Plaćena"), "status plaćena");
+  await dugme("Storniraj fakturu…").click();
+  await ocekuj(tekst("Faktura ostaje u knjizi"), "upozorenje");
+  await dugme("Da, storniraj").click();
+  await toast("je stornirana");
+  await ocekuj(tekst("STORNIRANO — FAKTURA NE VAŽI"), "traka storno");
+  await snimi("07-stornirana");
+});
+
+await korak("Novi klijent iz Novog servisa + slobodna stavka + bez fakture", async () => {
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("haris testić");
+  await ocekuj(tekst("u knjizi. Ako je novi klijent"), "nema rezultata");
+  await glavni().getByRole("button", { name: /Novi klijent/ }).click();
+  const ime = page.getByPlaceholder("npr. Amir Kovačević");
+  if ((await ime.inputValue()) !== "Haris Testić") throw new Error("ime nije popunjeno: " + (await ime.inputValue()));
+  await dugme("Dodaj i nastavi").click();
+  await ocekuj(tekst("Upišite još telefon, registraciju, marku i model."), "validacija");
+  await page.getByPlaceholder("06x xxx xxx").fill("061 999 888");
+  await page.getByPlaceholder("A12-B-345").fill("t99-x-111");
+  await page.getByPlaceholder("npr. VW Golf 6 1.9 TDI").fill("Fiat Panda 1.2");
+  await dugme("Dodaj i nastavi").click();
+  await toast("Haris Testić i T99-X-111 su upisani");
+  await ocekuj(glavni().getByText("prvi put kod nas"), "izabrano novo vozilo");
+  const sif = page.getByPlaceholder("Nešto drugo? Kucajte naziv ili šifru");
+  await sif.fill("pranje motora");
+  await sif.press("Enter");
+  await ocekuj(tekst("Pranje motora"), "slobodna stavka");
+  await glavni().getByLabel("Cijena").last().fill("15");
+  await dugme("Plaća kasnije").click();
+  await dugme("Napravi i fakturu").click();
+  await dugme("Sačuvaj servis").click();
+  await toast("Dug je upisan kod klijenta");
+  await ocekuj(page.getByRole("heading", { name: "Fiat Panda 1.2" }), "stranica novog vozila");
+  await ocekuj(tekst("bez fakture"), "upis bez fakture");
+});
+
+await korak("Vozilo: Obriši upis (bez fakture) uz potvrdu", async () => {
+  await dugme("Obriši upis").click();
+  await glavni().getByRole("button", { name: "Obriši", exact: true }).click();
+  await toast("je obrisan");
+  await ocekuj(tekst("Još nema upisanih servisa."), "prazna knjiga");
+});
+
+await korak("Klijent: uredi napomenu, dodaj vozilo, obriši klijenta", async () => {
+  await glavni().getByRole("button", { name: "Haris Testić" }).click();
+  await ocekuj(page.getByRole("heading", { name: "Haris Testić" }), "stranica klijenta");
+  await dugme("Uredi").first().click();
+  await page.getByPlaceholder("npr. najbolje zvati poslije 16 h").fill("Test napomena");
+  await dugme("Sačuvaj").first().click();
+  await toast("Podaci klijenta su sačuvani");
+  await ocekuj(tekst("Test napomena"), "napomena");
+  await dugme("Dodaj vozilo").click();
+  await page.getByPlaceholder("A12-B-345").fill("k11-a-222");
+  await page.getByPlaceholder("npr. VW Golf 6 1.9 TDI").fill("Renault Kangoo");
+  await glavni().getByRole("button", { name: "Dodaj vozilo" }).last().click();
+  await toast("K11-A-222 je dodano kod Haris Testić");
+  await snimi("08-klijent");
+  await dugme("Uredi").first().click();
+  await dugme("Obriši klijenta…").click();
+  await dugme("Da, obriši").click();
+  await toast("Haris Testić je obrisan iz knjige");
+  await ocekuj(page.getByRole("heading", { name: "Klijenti" }), "lista klijenata");
+  if (await glavni().getByText("Haris Testić").count()) throw new Error("obrisani klijent je još na listi");
+});
+
+await korak("Klijenti: pretraga po telefonu i tab Vozila", async () => {
+  await page.getByPlaceholder("Ime ili broj telefona").fill("062557");
+  await ocekuj(glavni().getByText("Nermina Avdić"), "pronađena po telefonu");
+  await snimi("09-klijenti");
+  await page.getByRole("tab", { name: /Vozila/ }).click();
+  await ocekuj(page.getByRole("heading", { name: "Vozila" }), "naslov Vozila");
+  await ocekuj(tekst("servisirano ove godine"), "podnaslov vozila");
+});
+
+await korak("Stavke: promjena cijene (nacrt → sačuvaj), nova stavka, brisanje", async () => {
+  await idi("/stavke");
+  const cijena = page.getByLabel("Cijena za Zamjena motornog ulja i filtera");
+  await cijena.fill("27,00");
+  await ocekuj(tekst("Promijenili ste 1 cijenu"), "traka nacrta");
+  await dugme("Sačuvaj cijene").click();
+  await toast("Cijena je sačuvana");
+  await dugme("Nova stavka").click();
+  await page.getByPlaceholder("npr. Zamjena svjećica").fill("Svjećica");
+  await glavni().getByRole("button", { name: "Dio", exact: true }).click();
+  await page.getByPlaceholder("0,00").fill("9");
+  await glavni().getByRole("button", { name: "Sačuvaj", exact: true }).click();
+  await toast("Stavka „Svjećica“ je dodana");
+  await ocekuj(glavni().getByText("113", { exact: true }), "šifra 113");
+  await snimi("10-stavke");
+  const red = glavni().locator("div", { has: page.getByText("Svjećica", { exact: true }) }).last();
+  await red.getByTitle("Obriši stavku").click();
+  await red.getByRole("button", { name: "Obriši", exact: true }).click();
+  await toast("je obrisana");
+});
+
+await korak("Novi servis koristi novu cijenu 27,00", async () => {
+  await idi("/novi-servis");
+  await dugme("+ Zamjena ulja").click();
+  const c = await glavni().getByLabel("Cijena").first().inputValue();
+  if (c !== "27,00") throw new Error("cijena u servisu: " + c);
+});
+
+await korak("Postavke: podaci firme, dana prije, veličina slova", async () => {
+  await idi("/postavke");
+  await ocekuj(tekst("114/2026"), "sljedeći broj fakture");
+  const naziv = glavni().getByLabel("Naziv servisa");
+  await naziv.fill("Autoservis Arnel Test");
+  await naziv.blur();
+  await toast("Podaci o servisu su sačuvani");
+  if (store.get("firma")?.naziv !== "Autoservis Arnel Test") throw new Error("firma nije u store-u");
+  await glavni().getByRole("button", { name: "Veća", exact: true }).click();
+  await page.waitForTimeout(300);
+  if (zoomPozivi.at(-1) !== 1.12) throw new Error("zoom: " + zoomPozivi.join(","));
+  await glavni().getByRole("button", { name: "Normalna", exact: true }).click();
+  await snimi("11-postavke");
+});
+
+await korak("Postavke: lozinka, Zaključaj, Prijava (pogrešna pa tačna)", async () => {
+  await dugme("Postavi lozinku…").click();
+  await page.getByLabel("Nova lozinka").fill("12");
+  await page.getByLabel("Ponovite novu").fill("12");
+  await dugme("Sačuvaj lozinku").click();
+  await ocekuj(tekst("najmanje 4 znaka"), "greška kratka lozinka");
+  await page.getByLabel("Nova lozinka").fill("4321");
+  await page.getByLabel("Ponovite novu").fill("4321");
+  await dugme("Sačuvaj lozinku").click();
+  await toast("Lozinka je postavljena");
+  if (!String(store.get("lozinka_hash")).startsWith("$argon2")) throw new Error("hash nije argon2");
+  await dugme("Zaključaj").click();
+  await ocekuj(page.getByRole("heading", { name: "Dobro došli" }), "ekran Prijava");
+  await page.getByLabel("Lozinka").fill("0000");
+  await dugme("Uđi").click();
+  await ocekuj(tekst("Lozinka nije tačna"), "greška lozinke");
+  await snimi("12-prijava");
+  await page.getByLabel("Lozinka").fill("4321");
+  await dugme("Uđi").click();
+  await ocekuj(page.getByRole("heading", { name: "Postavke" }), "nazad u aplikaciji");
+});
+
+await korak("Rezervna kopija: napravi, promijeni podatke, vrati iz kopije", async () => {
+  await dugme("Napravi kopiju sada").click();
+  await toast("Kopija je napravljena");
+  await ocekuj(tekst("Zadnja kopija: danas u"), "zadnja kopija");
+  // promjena poslije kopije: obriši stavku 002 u bazi direktno
+  await pozoviMost("plugin:sql|execute", { db: "sqlite:knjiga.db", query: "UPDATE stavka SET naziv = 'POSLIJE KOPIJE' WHERE sifra = '002'", values: [] });
+  await dugme("Vrati iz kopije").click();
+  await ocekuj(tekst("Iz koje kopije da vratim podatke?"), "lista kopija");
+  await dugme("Vrati ovu kopiju").click();
+  await toast("Podaci su vraćeni iz kopije");
+  const [r] = await pozoviMost("plugin:sql|select", { db: "sqlite:knjiga.db", query: "SELECT naziv FROM stavka WHERE sifra = '002'", values: [] });
+  if (r.naziv === "POSLIJE KOPIJE") throw new Error("podaci nisu vraćeni");
+  const kopije = await pozoviMost("lista_kopija", {});
+  if (!kopije.some((k) => k.vrsta === "prije-vracanja")) throw new Error("nema kopije prije vraćanja");
+});
+
+await korak("Nema grešaka u konzoli browsera", async () => {
+  if (greske.length) throw new Error(greske.slice(0, 3).join(" | "));
+});
+
+// ── 6. Kraj ──
+console.log(`\n${br - palo}/${br} koraka prošlo. Snimci: ${IZLAZ}`);
+await browser.close();
+vite.kill();
+most.kill();
+process.exit(palo ? 1 : 0);

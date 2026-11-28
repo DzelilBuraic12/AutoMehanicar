@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:e2e": "cargo build --example most --manifest-path src-tauri/Cargo.toml && node tests/e2e/run.mjs",
+    "test": "cargo test --lib --manifest-path src-tauri/Cargo.toml && npm run test:e2e"
   },
   "dependencies": {
     "@fontsource-variable/newsreader": "^5.3.0",
@@ -27,6 +29,7 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
+    "playwright": "^1.65.1",
     "typescript": "~6.0.3",
     "vite": "^8.0.16"
   }

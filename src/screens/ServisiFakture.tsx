@@ -287,7 +287,8 @@ function KoNijePlatio({ dugovi }: { dugovi: ServisURedu[] }) {
 function opisPlacanja(r: ServisURedu): string {
   if (r.faktura_id) {
     const nacin = NACIN_NA_FAKTURI[r.nacin_placanja] ?? r.nacin_placanja;
-    return r.f_status === "djelimicno" ? `djelimično, ${nacin.toLowerCase()}` : nacin;
+    if (r.f_status !== "djelimicno" || r.nacin_placanja === "djelimicno") return r.f_status === "djelimicno" ? "djelimično" : nacin;
+    return `djelimično, ${nacin.toLowerCase()}`;
   }
   return r.uplaceno > 0.005 ? "djelimično plaćeno" : "plaća kasnije";
 }
