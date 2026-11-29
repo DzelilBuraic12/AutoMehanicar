@@ -16,9 +16,13 @@ type Props = {
   saTablicom?: boolean;
   /** Kuda vodi „Nazad“ sa fakture. */
   nazad: { labela: string; put: string };
+  /** Na Vozilu: sadašnji vlasnik — upisi ranijih vlasnika dobiju „Vlasnik tada: …“. */
+  sadasnjiVlasnik?: number;
+  /** Obrisan klijent/vozilo: samo pregled, bez brisanja upisa. */
+  samoCitanje?: boolean;
 };
 
-export function KnjigaUpisa({ upisi, saTablicom, nazad }: Props) {
+export function KnjigaUpisa({ upisi, saTablicom, nazad, sadasnjiVlasnik, samoCitanje }: Props) {
   const navigate = useNavigate();
   const toast = useToast();
   const [pita, setPita] = useState<number | null>(null);
@@ -76,6 +80,14 @@ export function KnjigaUpisa({ upisi, saTablicom, nazad }: Props) {
             {saTablicom && <Tablica reg={u.registracija} velicina="mala" />}
             <span style={{ fontSize: 15.5, fontWeight: 600 }}>{u.opis}</span>
             {!saTablicom && u.dijelovi && <span style={{ fontSize: 14, color: "var(--prigusen)" }}>{u.dijelovi}</span>}
+            {sadasnjiVlasnik != null && u.vlasnik_id !== sadasnjiVlasnik && (
+              <span style={{ fontSize: 13.5, color: "var(--labela)" }}>
+                Vlasnik tada:{" "}
+                <button style={{ ...link, color: "var(--bakar-hover)" }} onClick={() => navigate(`/klijent/${u.vlasnik_id}`)}>
+                  {u.vlasnik}
+                </button>
+              </span>
+            )}
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3, paddingTop: 1 }}>
             <span style={{ fontSize: 15.5, fontWeight: 600 }}>{fmtKM(u.iznos)} KM</span>
@@ -90,7 +102,7 @@ export function KnjigaUpisa({ upisi, saTablicom, nazad }: Props) {
             ) : (
               <>
                 <span style={{ fontSize: 13.5, color: "var(--labela)" }}>bez fakture</span>
-                {pita === u.id ? (
+                {samoCitanje ? null : pita === u.id ? (
                   <span style={{ display: "flex", gap: 6, marginTop: 2 }}>
                     <button className="dugme-primarno" style={{ ...malo, background: "var(--crveno)" }} onClick={() => obrisi(u)}>
                       Obriši

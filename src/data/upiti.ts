@@ -3,13 +3,18 @@ import { db } from "./db";
 import { danaIzmedju, grupaRoka, opisRoka, procijeniRok, type Grupa } from "../lib/rokovi";
 import { fmtBrojFakture, fmtDatum, isoDatum } from "../lib/format";
 
-/** Servisi sa iznosom, uplatama i stanjem fakture (bez obrisanih). */
+/**
+ * Servisi sa iznosom, uplatama i stanjem fakture (bez obrisanih). `vlasnik_id` = ko je bio vlasnik
+ * vozila u trenutku servisa (migracija v6) — historija i dug ostaju kod njega i kad proda vozilo.
+ */
 const SERVIS_CTE = `
 WITH sv AS (
   SELECT s.id, s.vozilo_id, s.datum, s.km, s.opis, s.nacin_placanja,
+         s.klijent_id AS vlasnik_id,
          COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
          COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS uplaceno,
-         f.id AS f_id, f.broj AS f_broj, f.godina AS f_godina, f.status AS f_status, f.datum AS f_datum
+         f.id AS f_id, f.broj AS f_broj, f.godina AS f_godina, f.status AS f_status, f.datum AS f_datum,
+         f.kupac_ime AS f_kupac
   FROM servis s
   LEFT JOIN faktura f ON f.id = s.faktura_id
   WHERE s.obrisan_at IS NULL
@@ -47,10 +52,9 @@ export async function statistikaPregleda(danas = new Date()): Promise<Statistika
   );
   const [dug] = await d.select<{ klijenata: number; ukupno: number | null }[]>(
     `${SERVIS_CTE}
-     SELECT COUNT(DISTINCT v.klijent_id) AS klijenata, SUM(x.ostatak) AS ukupno
-     FROM (SELECT vozilo_id, ${OSTATAK} AS ostatak FROM sv) x
-     JOIN vozilo v ON v.id = x.vozilo_id
-     JOIN klijent k ON k.id = v.klijent_id AND k.obrisan_at IS NULL
+     SELECT COUNT(DISTINCT x.vlasnik_id) AS klijenata, SUM(x.ostatak) AS ukupno
+     FROM (SELECT vlasnik_id, ${OSTATAK} AS ostatak FROM sv) x
+     JOIN klijent k ON k.id = x.vlasnik_id AND k.obrisan_at IS NULL
      WHERE x.ostatak > 0.005`,
   );
   const [k] = await d.select<{ n: number }[]>("SELECT COUNT(*) AS n FROM klijent WHERE obrisan_at IS NULL");
@@ -81,7 +85,7 @@ export async function zadnjiServisi(limit = 6): Promise<ZadnjiServis[]> {
      SELECT sv.id, sv.datum, sv.vozilo_id, v.registracija, v.model, k.ime, sv.opis, sv.iznos
      FROM sv
      JOIN vozilo v ON v.id = sv.vozilo_id
-     JOIN klijent k ON k.id = v.klijent_id
+     JOIN klijent k ON k.id = sv.vlasnik_id
      ORDER BY sv.datum DESC, sv.id DESC
      LIMIT $1`,
     [limit],
@@ -390,10 +394,15 @@ export type UpisKnjige = {
   f_broj: number | null;
   f_godina: number | null;
   f_status: StatusFakture | null;
+  /** Ko je bio vlasnik vozila kad je servis urađen (može biti raniji vlasnik). */
+  vlasnik_id: number;
+  vlasnik: string;
 };
 
 const UPISI_SQL = `
   SELECT s.id, s.datum, s.km, s.opis, s.vozilo_id, v.registracija,
+         s.klijent_id AS vlasnik_id,
+         (SELECT ime FROM klijent WHERE id = s.klijent_id) AS vlasnik,
          (SELECT GROUP_CONCAT(opis, ' · ') FROM servis_stavka WHERE servis_id = s.id AND vrsta = 'dio') AS dijelovi,
          COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
          f.id AS faktura_id, f.broj AS f_broj, f.godina AS f_godina, f.status AS f_status
@@ -416,6 +425,8 @@ export type VoziloDetalj = {
   klijent_id: number;
   ime: string;
   telefon: string;
+  /** Obrisano vozilo se još može otvoriti — samo za čitanje historije. */
+  obrisan_at: string | null;
   upisi: UpisKnjige[];
   podsjetnici: PodsjetnikVozila[];
 };
@@ -434,9 +445,9 @@ export async function voziloDetalj(id: number, danas = new Date()): Promise<Vozi
   const d = await db();
   const [v] = await d.select<Omit<VoziloDetalj, "upisi" | "podsjetnici">[]>(
     `SELECT v.id, v.registracija, v.model, v.godiste, v.sasija, v.motor, v.km, v.prosjek_km_god,
-            k.id AS klijent_id, k.ime, k.telefon
+            k.id AS klijent_id, k.ime, k.telefon, v.obrisan_at
      FROM vozilo v JOIN klijent k ON k.id = v.klijent_id
-     WHERE v.id = $1 AND v.obrisan_at IS NULL`,
+     WHERE v.id = $1`,
     [id],
   );
   if (!v) return null;
@@ -444,10 +455,12 @@ export async function voziloDetalj(id: number, danas = new Date()): Promise<Vozi
   const prosjek = v.prosjek_km_god ?? procijeniProsjek(upisi);
   const zadnji = upisi.find((u) => u.km != null);
 
-  const pods = await d.select<{ id: number; razlog: string; rok_datum: string | null; rok_km: number | null }[]>(
-    "SELECT id, razlog, rok_datum, rok_km FROM podsjetnik WHERE vozilo_id = $1 AND uradjen_servis_id IS NULL",
-    [id],
-  );
+  const pods = v.obrisan_at
+    ? []
+    : await d.select<{ id: number; razlog: string; rok_datum: string | null; rok_km: number | null }[]>(
+        "SELECT id, razlog, rok_datum, rok_km FROM podsjetnik WHERE vozilo_id = $1 AND uradjen_servis_id IS NULL",
+        [id],
+      );
   const podsjetnici = pods
     .map((p) => {
       const ulaz = { ...p, km: zadnji?.km ?? v.km, km_datum: zadnji?.datum ?? null, prosjek_km_god: prosjek };
@@ -468,6 +481,8 @@ export type KlijentDetalj = {
   adresa: string;
   napomena: string;
   klijent_od: string;
+  /** Obrisan klijent se još može otvoriti — samo za čitanje historije. */
+  obrisan_at: string | null;
   vozila: { id: number; registracija: string; model: string; godiste: number | null; km: number | null }[];
   upisi: UpisKnjige[];
   dug: number;
@@ -478,25 +493,25 @@ export type KlijentDetalj = {
 export async function klijentDetalj(id: number): Promise<KlijentDetalj | null> {
   const d = await db();
   const [k] = await d.select<Omit<KlijentDetalj, "vozila" | "upisi" | "dug" | "dugServisa">[]>(
-    "SELECT id, ime, telefon, adresa, napomena, klijent_od FROM klijent WHERE id = $1 AND obrisan_at IS NULL",
+    "SELECT id, ime, telefon, adresa, napomena, klijent_od, obrisan_at FROM klijent WHERE id = $1",
     [id],
   );
   if (!k) return null;
+  // Obrisan klijent: vozila koja su obrisana zajedno s njim (historija).
   const vozila = await d.select<KlijentDetalj["vozila"]>(
-    "SELECT id, registracija, model, godiste, km FROM vozilo WHERE klijent_id = $1 AND obrisan_at IS NULL ORDER BY id",
+    `SELECT id, registracija, model, godiste, km FROM vozilo WHERE klijent_id = $1 ${k.obrisan_at ? "" : "AND obrisan_at IS NULL"} ORDER BY id`,
     [id],
   );
-  // Historija uključuje i servise vozila koja su u međuvremenu obrisana.
+  // Historija: servisi dok je bio vlasnik — i vozila koja je prodao ili su obrisana.
   const upisi = await d.select<UpisKnjige[]>(
-    `${UPISI_SQL} AND v.klijent_id = $1 ORDER BY s.datum DESC, s.id DESC`,
+    `${UPISI_SQL} AND s.klijent_id = $1 ORDER BY s.datum DESC, s.id DESC`,
     [id],
   );
   const [dug] = await d.select<{ ukupno: number | null; n: number }[]>(
     `${SERVIS_CTE}
      SELECT SUM(x.ostatak) AS ukupno, COUNT(*) AS n
-     FROM (SELECT vozilo_id, ${OSTATAK} AS ostatak FROM sv) x
-     JOIN vozilo v ON v.id = x.vozilo_id
-     WHERE v.klijent_id = $1 AND x.ostatak > 0.005`,
+     FROM (SELECT vlasnik_id, ${OSTATAK} AS ostatak FROM sv) x
+     WHERE x.vlasnik_id = $1 AND x.ostatak > 0.005`,
     [id],
   );
   return { ...k, vozila, upisi, dug: dug.ukupno ?? 0, dugServisa: dug.n };
@@ -566,8 +581,7 @@ export async function listaKlijenata(): Promise<KlijentUListi[]> {
   const redovi = await d.select<KlijentUListi[]>(`
     SELECT k.id, k.ime, k.telefon,
            (SELECT GROUP_CONCAT(registracija, '|') FROM vozilo WHERE klijent_id = k.id AND obrisan_at IS NULL) AS registracije,
-           (SELECT MAX(s.datum) FROM servis s JOIN vozilo v ON v.id = s.vozilo_id
-             WHERE v.klijent_id = k.id AND s.obrisan_at IS NULL) AS zadnji_datum
+           (SELECT MAX(datum) FROM servis WHERE klijent_id = k.id AND obrisan_at IS NULL) AS zadnji_datum
     FROM klijent k
     WHERE k.obrisan_at IS NULL`);
   return redovi.sort((a, b) => abeceda.compare(a.ime, b.ime));
@@ -596,9 +610,14 @@ export type ServisURedu = {
   f_status: StatusFakture | null;
   /** Datum izdavanja fakture (može biti kasniji od datuma servisa). */
   f_datum: string | null;
+  /** Kupac zapamćen na fakturi u trenutku izdavanja. */
+  f_kupac: string | null;
 };
 
-/** Svi servisi (najnoviji prvi) sa iznosom, uplatama, ostatkom duga i stanjem fakture. */
+/**
+ * Svi servisi svih godina (najnoviji prvi) sa iznosom, uplatama, ostatkom duga i stanjem fakture.
+ * Klijent = vlasnik u trenutku servisa; uključeni su i servisi obrisanih klijenata/vozila (historija).
+ */
 export async function sviServisi(): Promise<ServisURedu[]> {
   const d = await db();
   const redovi = await d.select<ServisURedu[]>(`
@@ -606,10 +625,10 @@ export async function sviServisi(): Promise<ServisURedu[]> {
     SELECT sv.id, sv.datum, sv.km, sv.opis, sv.nacin_placanja, sv.iznos, sv.uplaceno,
            ${OSTATAK} AS ostatak,
            v.id AS vozilo_id, v.registracija, v.model, k.id AS klijent_id, k.ime, k.telefon,
-           sv.f_id AS faktura_id, sv.f_broj, sv.f_godina, sv.f_status, sv.f_datum
+           sv.f_id AS faktura_id, sv.f_broj, sv.f_godina, sv.f_status, sv.f_datum, sv.f_kupac
     FROM sv
     JOIN vozilo v ON v.id = sv.vozilo_id
-    JOIN klijent k ON k.id = v.klijent_id
+    JOIN klijent k ON k.id = sv.vlasnik_id
     ORDER BY sv.datum DESC, sv.id DESC`);
   // Neplaćena faktura sa uplatom = djelimično plaćena.
   return redovi.map((r) =>

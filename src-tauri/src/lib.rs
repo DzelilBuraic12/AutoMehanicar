@@ -173,6 +173,27 @@ UPDATE faktura SET
     model        = (SELECT v.model FROM servis s JOIN vozilo v ON v.id = s.vozilo_id WHERE s.id = faktura.servis_id);
 "#;
 
+/// Historija: servis pamti ko je bio vlasnik vozila u trenutku servisa. Kad se vozilo proda,
+/// stari servisi (i dug) ostaju kod starog vlasnika, a servisna knjiga vozila ide sa vozilom.
+/// Postojeći servisi dobiju sadašnjeg vlasnika; trigger to radi i za svaki novi servis upisan bez
+/// vlasnika (vraćena starija kopija, primjer-podaci), pa upiti mogu koristiti indeks na klijent_id.
+pub const SHEMA_V6: &str = r#"
+ALTER TABLE servis ADD COLUMN klijent_id INTEGER REFERENCES klijent(id);
+UPDATE servis SET klijent_id = (SELECT klijent_id FROM vozilo WHERE vozilo.id = servis.vozilo_id);
+CREATE INDEX servis_klijent ON servis(klijent_id);
+CREATE TRIGGER servis_vlasnik AFTER INSERT ON servis WHEN NEW.klijent_id IS NULL
+BEGIN
+    UPDATE servis SET klijent_id = (SELECT klijent_id FROM vozilo WHERE id = NEW.vozilo_id) WHERE id = NEW.id;
+END;
+CREATE INDEX faktura_servis ON faktura(servis_id);
+CREATE INDEX termin_status ON termin(status);
+"#;
+
+/// Servisi bez zapamćenog vlasnika (vraćena kopija iz starije verzije, primjer-podaci) dobiju
+/// sadašnjeg vlasnika vozila.
+pub const POPUNI_VLASNIKA_SERVISA: &str =
+    "UPDATE servis SET klijent_id = (SELECT klijent_id FROM vozilo WHERE vozilo.id = servis.vozilo_id) WHERE klijent_id IS NULL";
+
 pub mod komande;
 pub mod sistem;
 pub mod stampa;
@@ -208,6 +229,12 @@ pub fn run() {
             version: 5,
             description: "faktura_pamti_podatke_podsjetnik_iz_servisa",
             sql: SHEMA_V5,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 6,
+            description: "servis_pamti_vlasnika",
+            sql: SHEMA_V6,
             kind: MigrationKind::Up,
         },
     ];
@@ -317,5 +344,15 @@ mod testovi {
         );
         let iz: Option<i64> = sqlx::query_scalar("SELECT iz_servisa_id FROM podsjetnik").fetch_one(&pool).await.unwrap();
         assert_eq!(iz, None);
+
+        // v6: postojeći servis dobije sadašnjeg vlasnika
+        sqlx::raw_sql(super::SHEMA_V6).execute(&pool).await.unwrap();
+        let k: Option<i64> = sqlx::query_scalar("SELECT klijent_id FROM servis WHERE id = 1").fetch_one(&pool).await.unwrap();
+        assert_eq!(k, Some(1));
+        sqlx::query("INSERT INTO servis (vozilo_id, datum, nacin_placanja) VALUES (1, '2026-11-02', 'gotovina')")
+            .execute(&pool).await.unwrap();
+        sqlx::query(super::POPUNI_VLASNIKA_SERVISA).execute(&pool).await.unwrap();
+        let bez: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM servis WHERE klijent_id IS NULL").fetch_one(&pool).await.unwrap();
+        assert_eq!(bez, 0);
     }
 }

@@ -8,7 +8,7 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
-use servisna_knjiga_lib::{komande, sistem, SHEMA_V1, SHEMA_V2, SHEMA_V3, SHEMA_V4, SHEMA_V5};
+use servisna_knjiga_lib::{komande, sistem, SHEMA_V1, SHEMA_V2, SHEMA_V3, SHEMA_V4, SHEMA_V5, SHEMA_V6};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteValueRef};
 use sqlx::{Column, Executor, Pool, Row, Sqlite, TypeInfo, ValueRef};
 
@@ -125,7 +125,7 @@ async fn main() {
     let opts = SqliteConnectOptions::new().filename(&baza).create_if_missing(true);
     let pool = SqlitePoolOptions::new().max_connections(5).connect_with(opts).await.unwrap();
     if nova {
-        for s in [SHEMA_V1, SHEMA_V2, SHEMA_V3, SHEMA_V4, SHEMA_V5] {
+        for s in [SHEMA_V1, SHEMA_V2, SHEMA_V3, SHEMA_V4, SHEMA_V5, SHEMA_V6] {
             sqlx::raw_sql(s).execute(&pool).await.unwrap();
         }
     }

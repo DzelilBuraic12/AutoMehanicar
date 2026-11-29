@@ -298,7 +298,7 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
     let mut tx = pool.begin().await.map_err(greska)?;
 
     // Kilometraža se upisuje samo ako je očitana (ne prepisuje se zadnja poznata).
-    sqlx::query_scalar::<_, i64>("SELECT id FROM vozilo WHERE id = ? AND obrisan_at IS NULL")
+    let vlasnik = sqlx::query_scalar::<_, i64>("SELECT klijent_id FROM vozilo WHERE id = ? AND obrisan_at IS NULL")
         .bind(s.vozilo_id)
         .fetch_optional(&mut *tx)
         .await
@@ -306,10 +306,12 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
         .ok_or("Vozilo nije pronađeno.")?;
     let km = s.km;
 
+    // Servis pamti vlasnika u trenutku servisa (historija ostaje kod njega i kad proda vozilo).
     let servis_id = sqlx::query(
-        "INSERT INTO servis (vozilo_id, datum, km, opis, nacin_placanja) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO servis (vozilo_id, klijent_id, datum, km, opis, nacin_placanja) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(s.vozilo_id)
+    .bind(vlasnik)
     .bind(&s.datum)
     .bind(km)
     .bind(&s.opis)
@@ -546,7 +548,8 @@ pub async fn obrisi_klijenta(app: AppHandle, klijent_id: i64) -> Rezultat<()> {
 
 pub async fn obrisi_klijenta_u(pool: &Pool<Sqlite>, klijent_id: i64) -> Rezultat<()> {
     let mut tx = pool.begin().await.map_err(greska)?;
-    let duguje = dug(&mut *tx, "v.klijent_id", klijent_id).await?;
+    // Dug za servise dok je bio vlasnik (i za vozila koja je u međuvremenu prodao).
+    let duguje = dug(&mut *tx, "s.klijent_id", klijent_id).await?;
     if duguje > 0.005 {
         return Err(format!(
             "Klijent duguje {} KM. Prije brisanja upišite uplatu ili stornirajte fakturu.",
@@ -898,6 +901,7 @@ mod testovi {
         sqlx::raw_sql(crate::SHEMA_V2).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V4).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V5).execute(&pool).await.unwrap();
+        sqlx::raw_sql(crate::SHEMA_V6).execute(&pool).await.unwrap();
         pool
     }
 
@@ -1588,6 +1592,64 @@ mod testovi {
         assert_eq!(k, novi);
         let kupac: String = sqlx::query_scalar("SELECT kupac_ime FROM faktura").fetch_one(&pool).await.unwrap();
         assert_eq!(kupac, "Amir Kovačević", "stara faktura ostaje na starom vlasniku");
+    }
+
+    /// U 2029. se vide fakture iz 2026: brojevi kreću od 001 svake godine, stare ostaju netaknute.
+    #[tokio::test]
+    async fn fakture_kroz_godine() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        let a = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
+        let b = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
+        assert_eq!((a.broj_fakture.as_deref(), b.broj_fakture.as_deref()), (Some("001/2026"), Some("002/2026")));
+        for (danas, ocekivano) in [("2027-01-02", "001/2027"), ("2029-03-15", "001/2029"), ("2029-03-16", "002/2029")] {
+            let mut s = servis(vid, "gotovina", 0.0, true);
+            s.datum = danas.into();
+            s.danas = danas.into();
+            s.podsjetnici.clear();
+            let r = sacuvaj_servis_u(&pool, s).await.unwrap();
+            assert_eq!(r.broj_fakture.as_deref(), Some(ocekivano));
+        }
+        let stare: Vec<(i64, i64, String, String)> =
+            sqlx::query_as("SELECT broj, godina, datum, kupac_ime FROM faktura WHERE godina = 2026 ORDER BY broj")
+                .fetch_all(&pool).await.unwrap();
+        assert_eq!(stare.len(), 2);
+        assert_eq!(stare[0], (1, 2026, "2026-11-26".into(), "Amir Kovačević".into()));
+        // naknadno upisan servis iz 2026, faktura izdana u 2029 → broj iz 2029
+        let mut s = servis(vid, "gotovina", 0.0, true);
+        s.datum = "2026-12-20".into();
+        s.danas = "2029-03-16".into();
+        s.podsjetnici.clear();
+        assert_eq!(sacuvaj_servis_u(&pool, s).await.unwrap().broj_fakture.as_deref(), Some("003/2029"));
+    }
+
+    /// Prodaja vozila: stari servisi i dug ostaju kod starog vlasnika, novi idu novom.
+    #[tokio::test]
+    async fn servis_pamti_vlasnika_u_trenutku_servisa() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        let stari: i64 = sqlx::query_scalar("SELECT klijent_id FROM vozilo WHERE id = ?").bind(vid).fetch_one(&pool).await.unwrap();
+        let novi = drugi_klijent(&pool).await;
+        let prvi = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
+        promijeni_vlasnika_u(&pool, vid, novi).await.unwrap();
+        let mut s = servis(vid, "kasnije", 0.0, false);
+        s.podsjetnici.clear();
+        let drugi = sacuvaj_servis_u(&pool, s).await.unwrap();
+        let vlasnik = |id: i64| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, i64>("SELECT klijent_id FROM servis WHERE id = ?").bind(id).fetch_one(&pool).await.unwrap()
+            }
+        };
+        assert_eq!(vlasnik(prvi.servis_id).await, stari);
+        assert_eq!(vlasnik(drugi.servis_id).await, novi);
+        // novi vlasnik duguje za svoj servis, stari ne duguje ništa → stari se može obrisati, novi ne
+        obrisi_klijenta_u(&pool, stari).await.unwrap();
+        assert!(obrisi_klijenta_u(&pool, novi).await.unwrap_err().contains("duguje"));
+        // historija starog (obrisanog) klijenta ostaje
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM servis WHERE klijent_id = ? AND obrisan_at IS NULL")
+            .bind(stari).fetch_one(&pool).await.unwrap();
+        assert_eq!(n, 1);
     }
 
     #[test]

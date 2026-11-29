@@ -10,6 +10,7 @@ import { obrisiKlijenta } from "../data/komande";
 import { dodajVozilo, klijentDetalj, urediKlijenta, type KlijentDetalj } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtKM, fmtKm, mnozina } from "../lib/format";
+import { ObrisanoHistorija } from "./Vozilo";
 import s from "./Detalj.module.css";
 
 export function Klijent() {
@@ -24,6 +25,7 @@ export function Klijent() {
   if (k === null) return <p>Klijent nije pronađen ili je obrisan.</p>;
 
   const nv = k.vozila.length, ns = k.upisi.length;
+  const obrisan = k.obrisan_at != null;
   const meta = `Klijent od ${k.klijent_od.slice(0, 4)}. · ${nv} ${mnozina(nv, "vozilo", "vozila", "vozila")} · ${ns} ${mnozina(ns, "servis", "servisa", "servisa")}`;
 
   // Jedno vozilo → odmah izabrano; više → pretraga popunjena imenom.
@@ -42,17 +44,21 @@ export function Klijent() {
           <h1 style={{ fontSize: 38 }}>{k.ime}</h1>
           <span className={s.meta}>{meta}</span>
         </div>
-        <div className={s.akcije}>
-          <button className={`dugme-sekundarno ${s.dugmeAkcija}`} onClick={() => setUredjuje(true)}>
-            <Ikona ime="pencil" velicina={16} />
-            Uredi
-          </button>
-          <button className={`dugme-primarno ${s.dugmeAkcija}`} onClick={upisiServis}>
-            <Ikona ime="plus" velicina={18} />
-            Upiši servis
-          </button>
-        </div>
+        {!obrisan && (
+          <div className={s.akcije}>
+            <button className={`dugme-sekundarno ${s.dugmeAkcija}`} onClick={() => setUredjuje(true)}>
+              <Ikona ime="pencil" velicina={16} />
+              Uredi
+            </button>
+            <button className={`dugme-primarno ${s.dugmeAkcija}`} onClick={upisiServis}>
+              <Ikona ime="plus" velicina={18} />
+              Upiši servis
+            </button>
+          </div>
+        )}
       </div>
+
+      {obrisan && <ObrisanoHistorija sta="Klijent je obrisan" kada={k.obrisan_at!} />}
 
       {uredjuje && <UrediKlijenta k={k} onZatvori={() => setUredjuje(false)} />}
 
@@ -70,7 +76,7 @@ export function Klijent() {
                 </span>
               </button>
             ))}
-            {!dodajeVozilo && (
+            {!dodajeVozilo && !obrisan && (
               <button className={s.dodajVozilo} onClick={() => setDodajeVozilo(true)}>
                 <Ikona ime="plus" velicina={18} />
                 Dodaj vozilo
@@ -82,7 +88,7 @@ export function Klijent() {
 
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <h2 style={{ fontSize: 23 }}>Servisi</h2>
-            <KnjigaUpisa upisi={k.upisi} saTablicom nazad={{ labela: "Nazad na klijenta", put: `/klijent/${k.id}` }} />
+            <KnjigaUpisa upisi={k.upisi} saTablicom samoCitanje={obrisan} nazad={{ labela: "Nazad na klijenta", put: `/klijent/${k.id}` }} />
           </div>
         </div>
 
@@ -102,7 +108,7 @@ export function Klijent() {
             <span className={s.podatakLabela}>Telefon</span>
             <span className={s.velikiBroj} style={{ fontSize: 27, lineHeight: 1.2 }}>{k.telefon}</span>
           </div>
-          <ZakazaniTermini klijentId={k.id} zaVozilo={k.vozila.length === 1 ? k.vozila[0].id : undefined} />
+          {!obrisan && <ZakazaniTermini klijentId={k.id} zaVozilo={k.vozila.length === 1 ? k.vozila[0].id : undefined} />}
           {k.adresa && (
             <div className={s.podatak}>
               <span className={s.podatakLabela}>Adresa</span>

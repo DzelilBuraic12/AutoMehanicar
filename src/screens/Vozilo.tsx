@@ -35,6 +35,7 @@ export function Vozilo() {
   const zadnjiKm = v.upisi.find((u) => u.km != null)?.km ?? v.km;
   const meta = [v.godiste ? `${v.godiste}. godište` : "", v.motor].filter(Boolean).join(" · ") || "novo vozilo";
   const n = v.upisi.length;
+  const obrisano = v.obrisan_at != null;
   const brojUpisa = `${n} ${mnozina(n, "upis", "upisa", "upisa")}${n ? ` · prvi ${fmtDatum(v.upisi[n - 1].datum)}` : ""}`;
 
   return (
@@ -52,17 +53,21 @@ export function Vozilo() {
             <span className={s.meta}>{meta}</span>
           </div>
         </div>
-        <div className={s.akcije}>
-          <button className={`dugme-sekundarno ${s.dugmeAkcija}`} onClick={() => setUredjuje(true)}>
-            <Ikona ime="pencil" velicina={16} />
-            Uredi vozilo
-          </button>
-          <button className={`dugme-primarno ${s.dugmeAkcija}`} onClick={() => navigate(`/novi-servis?vozilo=${v.id}`)}>
-            <Ikona ime="plus" velicina={18} />
-            Upiši servis
-          </button>
-        </div>
+        {!obrisano && (
+          <div className={s.akcije}>
+            <button className={`dugme-sekundarno ${s.dugmeAkcija}`} onClick={() => setUredjuje(true)}>
+              <Ikona ime="pencil" velicina={16} />
+              Uredi vozilo
+            </button>
+            <button className={`dugme-primarno ${s.dugmeAkcija}`} onClick={() => navigate(`/novi-servis?vozilo=${v.id}`)}>
+              <Ikona ime="plus" velicina={18} />
+              Upiši servis
+            </button>
+          </div>
+        )}
       </div>
+
+      {obrisano && <ObrisanoHistorija sta="Vozilo je obrisano" kada={v.obrisan_at!} />}
 
       {uredjuje && <UrediVozilo v={v} onZatvori={() => setUredjuje(false)} />}
 
@@ -73,7 +78,12 @@ export function Vozilo() {
               <h2>Servisna knjiga</h2>
               <span className={s.brojUpisa}>{brojUpisa}</span>
             </div>
-            <KnjigaUpisa upisi={v.upisi} nazad={{ labela: "Nazad na vozilo", put: `/vozilo/${v.id}` }} />
+            <KnjigaUpisa
+              upisi={v.upisi}
+              nazad={{ labela: "Nazad na vozilo", put: `/vozilo/${v.id}` }}
+              sadasnjiVlasnik={v.klijent_id}
+              samoCitanje={obrisano}
+            />
           </div>
         </div>
 
@@ -104,9 +114,9 @@ export function Vozilo() {
             </div>
           )}
 
-          <ZakazaniTermini voziloId={v.id} zaVozilo={v.id} />
+          {!obrisano && <ZakazaniTermini voziloId={v.id} zaVozilo={v.id} />}
 
-          <div className={s.podatak} style={{ gap: 8 }}>
+          {!obrisano && <div className={s.podatak} style={{ gap: 8 }}>
             <span className={s.podatakLabela}>Sljedeće na redu</span>
             <div className={s.lista}>
               {v.podsjetnici.map((p) => (
@@ -119,9 +129,34 @@ export function Vozilo() {
                 <span style={{ padding: "10px 0", fontSize: 14, color: "var(--prigusen)" }}>Nema zakazanih podsjetnika.</span>
               )}
             </div>
-          </div>
+          </div>}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Traka na obrisanom klijentu/vozilu: podaci ostaju samo kao historija. */
+export function ObrisanoHistorija({ sta, kada }: { sta: string; kada: string }) {
+  return (
+    <div
+      role="note"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        padding: "12px 16px",
+        border: "1px solid var(--ivica)",
+        borderRadius: 10,
+        background: "var(--razdjelnik)",
+        fontSize: 15,
+        color: "var(--tekst-2)",
+      }}
+    >
+      <Ikona ime="trash" velicina={17} style={{ color: "var(--labela)" }} />
+      <span>
+        <b>{sta} {fmtDatum(kada.slice(0, 10))}.</b> Servisi i fakture ostaju u historiji — ovdje se samo pregledaju.
+      </span>
     </div>
   );
 }

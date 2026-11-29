@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useToast } from "../app/Toast";
 import { Ikona } from "../components/Ikona";
@@ -8,7 +8,8 @@ import { MJESECI, PrometPoMjesecima } from "./PrometPoMjesecima";
 import { upisiUplate } from "../data/komande";
 import { NACIN_NA_FAKTURI, STATUS_FAKTURE, sviServisi, type ServisURedu } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
-import { fmtBrojFakture, fmtDatum, fmtKM, fmtKm, isoDatum, parseBroj } from "../lib/format";
+import { fmtBrojFakture, fmtDatum, fmtKM, fmtKm, isoDatum, mnozina, parseBroj } from "../lib/format";
+import { kljucServisa, odgovaraServisu } from "../lib/search";
 import s from "./Lista.module.css";
 
 type Tab = "servisi" | "dug" | "sve" | "placene" | "stornirane" | "mjeseci";
@@ -24,17 +25,48 @@ export function ServisiFakture() {
   const { podaci: servisi = [] } = useUpit(sviServisi);
   /** Filter „Svi servisi“ na jedan mjesec (dolazi iz taba „Po mjesecima“): "2026-11". */
   const mjesec = params.get("mjesec");
-  const prikazaniServisi = mjesec ? servisi.filter((x) => x.datum.startsWith(mjesec)) : servisi;
+  /**
+   * Historija: izabrana godina (null = sve godine) i pretraga. Drže se u stanju ekrana (odmah se
+   * vide), a prepisuju u adresu da ostanu i poslije „Nazad“ sa fakture.
+   */
+  const [godina, setGodina] = useState<number | null>(() => Number(params.get("godina")) || null);
+  const [q, setQ] = useState(() => params.get("q") ?? "");
   /** Dugačke liste (godine rada) se prikazuju po KORAK redova — da se ekran otvara odmah. */
   const [koliko, setKoliko] = useState(KORAK);
+  useEffect(() => {
+    const p = adresa();
+    godina ? p.set("godina", String(godina)) : p.delete("godina");
+    q ? p.set("q", q) : p.delete("q");
+    if (p.toString() !== adresa().toString()) setParams(p, { replace: true });
+  }, [godina, q, params, setParams]);
+  useEffect(() => setKoliko(KORAK), [godina, q]);
+  const postavi = (izmjene: Record<string, string | null>) => {
+    const p = adresa();
+    for (const [k, v] of Object.entries(izmjene)) v ? p.set(k, v) : p.delete(k);
+    setParams(p, { replace: true });
+    setKoliko(KORAK);
+  };
 
-  const fakture = servisi.filter((x) => x.faktura_id);
+  const kljucevi = useMemo(() => new Map(servisi.map((x) => [x.id, kljucServisa(x)])), [servisi]);
+  const pogodak = (x: ServisURedu) => odgovaraServisu(x, kljucevi.get(x.id) ?? "", q);
+  // Godine u knjizi (servisi po datumu, fakture po godini fakture) + tekuća, najnovija prva.
+  const godine = [
+    ...new Set([new Date().getFullYear(), ...servisi.map((x) => Number(x.datum.slice(0, 4))), ...servisi.map((x) => x.f_godina ?? 0)]),
+  ]
+    .filter(Boolean)
+    .sort((a, b) => b - a);
+
+  const prikazaniServisi = mjesec
+    ? servisi.filter((x) => x.datum.startsWith(mjesec))
+    : servisi.filter((x) => (!godina || x.datum.startsWith(String(godina))) && pogodak(x));
+  const fakture = servisi.filter((x) => x.faktura_id && (!godina || x.f_godina === godina) && pogodak(x));
   const dugovi = servisi.filter((x) => x.ostatak > 0.005);
   const brojDuznika = new Set(dugovi.map((d) => d.klijent_id)).size;
   const filtrirane =
     tab === "placene" ? fakture.filter((f) => f.f_status === "placena")
     : tab === "stornirane" ? fakture.filter((f) => f.f_status === "stornirana")
     : fakture;
+  const historija = tab === "servisi" || tab === "sve" || tab === "placene" || tab === "stornirane";
 
   return (
     <div className={s.ekran} style={{ gap: 20 }}>
@@ -47,7 +79,7 @@ export function ServisiFakture() {
 
       <Tabovi<Tab>
         tabovi={[
-          { kljuc: "servisi", labela: "Svi servisi", broj: servisi.length },
+          { kljuc: "servisi", labela: "Svi servisi", broj: prikazaniServisi.length },
           { kljuc: "dug", labela: "Ko nije platio", broj: brojDuznika },
           { kljuc: "sve", labela: "Sve fakture", broj: fakture.length },
           { kljuc: "placene", labela: "Plaćene", broj: fakture.filter((f) => f.f_status === "placena").length },
@@ -55,8 +87,23 @@ export function ServisiFakture() {
           { kljuc: "mjeseci", labela: "Po mjesecima" },
         ]}
         aktivan={tab}
-        onIzbor={(t) => setParams(t === "servisi" ? {} : { tab: t }, { replace: true })}
+        onIzbor={(t) => postavi({ tab: t === "servisi" ? null : t, mjesec: null })}
       />
+
+      {historija && !mjesec && (
+        <FilterHistorije
+          godine={godine}
+          godina={godina}
+          q={q}
+          onGodina={setGodina}
+          onQ={setQ}
+          sazetak={
+            tab === "servisi"
+              ? sazetak(prikazaniServisi, "servis", "servisa", "servisa")
+              : sazetak(filtrirane, "faktura", "fakture", "faktura", tab === "stornirane")
+          }
+        />
+      )}
 
       {tab === "servisi" && mjesec && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 15, color: "var(--tekst-2)" }}>
@@ -104,6 +151,7 @@ export function ServisiFakture() {
             </button>
           ))}
           {servisi.length === 0 && <div className={s.prazno}>Još nema upisanih servisa.</div>}
+          {servisi.length > 0 && prikazaniServisi.length === 0 && <div className={s.prazno}>{nemaRezultata("servisa", godina, q)}</div>}
           {!mjesec && <JosRedova ukupno={prikazaniServisi.length} prikazano={koliko} onJos={() => setKoliko(koliko + KORAK)} />}
         </div>
       )}
@@ -133,7 +181,7 @@ export function ServisiFakture() {
               >
                 <span className={s.jako}>{fmtBrojFakture(f.f_broj!, f.f_godina!)}</span>
                 <span className={s.sporedno}>{fmtDatum(f.f_datum ?? f.datum)}</span>
-                <span style={{ fontWeight: 500 }}>{f.ime}</span>
+                <span style={{ fontWeight: 500 }}>{f.f_kupac ?? f.ime}</span>
                 <span><Tablica reg={f.registracija} velicina="mala" /></span>
                 <span className={`${s.desno} ${s.jako}`}>{fmtKM(f.iznos)}</span>
                 <span className={s.status}>
@@ -149,9 +197,80 @@ export function ServisiFakture() {
             );
           })}
           <JosRedova ukupno={filtrirane.length} prikazano={koliko} onJos={() => setKoliko(koliko + KORAK)} />
-          {filtrirane.length === 0 && <div className={s.prazno}>Ovdje nema nijedne fakture.</div>}
+          {filtrirane.length === 0 && (
+            <div className={s.prazno}>{godina || q.trim() ? nemaRezultata("faktura", godina, q) : "Ovdje nema nijedne fakture."}</div>
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** „Ništa za „Hodžić“ u 2026.“ */
+function nemaRezultata(sta: string, godina: number | null, q: string): string {
+  const t = q.trim();
+  return `Nema ${sta}${t ? ` za „${t}“` : ""}${godina ? ` u ${godina}.` : ""}${t ? " Probajte broj fakture (npr. 113/2026), ime ili samo brojeve registracije." : ""}`;
+}
+
+/** „214 servisa · 38.420,00 KM“ — stornirane se ne broje u iznos (osim na tabu Stornirane). */
+function sazetak(redovi: ServisURedu[], jedan: string, dva: string, pet: string, saStorniranim = false): string {
+  const iznos = redovi.filter((x) => saStorniranim || x.f_status !== "stornirana").reduce((a, x) => a + x.iznos, 0);
+  return `${redovi.length} ${mnozina(redovi.length, jedan, dva, pet)} · ${fmtKM(iznos)} KM`;
+}
+
+/** Pretraga i izbor godine za historiju servisa i faktura (npr. u 2029. naći fakturu iz 2026.). */
+function FilterHistorije({
+  godine,
+  godina,
+  q,
+  onGodina,
+  onQ,
+  sazetak,
+}: {
+  godine: number[];
+  godina: number | null;
+  q: string;
+  onGodina: (g: number | null) => void;
+  onQ: (q: string) => void;
+  sazetak: string;
+}) {
+  const pilula = (aktivna: boolean) =>
+    ({
+      height: 36,
+      padding: "0 14px",
+      borderRadius: 18,
+      border: `1px solid ${aktivna ? "var(--tekst)" : "var(--ivica-input)"}`,
+      background: aktivna ? "var(--tekst)" : "var(--kartica)",
+      color: aktivna ? "var(--sidebar)" : "var(--tekst)",
+      fontSize: 14.5,
+      fontWeight: 600,
+      cursor: "pointer",
+      flex: "none",
+    }) as const;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+      <div className={s.pretraga} style={{ width: 340 }}>
+        <Ikona ime="search" velicina={18} style={{ position: "absolute", left: 12, top: 12, color: "var(--labela)" }} />
+        <input
+          className="polje"
+          value={q}
+          onChange={(e) => onQ(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && onQ("")}
+          placeholder="Broj fakture, ime, registracija…"
+          aria-label="Pretraga servisa i faktura"
+        />
+      </div>
+      <div role="group" aria-label="Godina" style={{ display: "flex", gap: 6, overflowX: "auto", maxWidth: "100%" }}>
+        <button style={pilula(godina === null)} aria-pressed={godina === null} onClick={() => onGodina(null)}>
+          Sve godine
+        </button>
+        {godine.map((g) => (
+          <button key={g} style={pilula(godina === g)} aria-pressed={godina === g} onClick={() => onGodina(g)}>
+            {g}.
+          </button>
+        ))}
+      </div>
+      <span style={{ marginLeft: "auto", fontSize: 14.5, color: "var(--prigusen)" }} aria-label="Sažetak">{sazetak}</span>
     </div>
   );
 }
@@ -332,6 +451,12 @@ function opisPlacanja(r: ServisURedu): string {
 }
 
 const KORAK = 200;
+
+/**
+ * Trenutni parametri adrese. React Router ih ekranu javlja tek u sljedećem prikazu (transition),
+ * pa bi brzi klik pa kucanje pregazili jedno drugo — zato se čitaju direktno iz adrese.
+ */
+const adresa = () => new URLSearchParams(window.location.hash.split("?")[1] ?? "");
 
 function JosRedova({ ukupno, prikazano, onJos }: { ukupno: number; prikazano: number; onJos: () => void }) {
   if (ukupno <= prikazano) return null;

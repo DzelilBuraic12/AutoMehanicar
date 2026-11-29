@@ -720,6 +720,8 @@ await korak("Novi servis: datum podsjetnika po izboru + vlastiti podsjetnik", as
 await korak("Termini: podsjetnik iz servisa je u Terminima, raspored po mjesecima, „Zakaži termin“", async () => {
   await idi("/termini");
   const mjesec = zaMjeseci(1).slice(0, 7);
+  const godine = page.getByRole("group", { name: "Godina" });
+  await godine.getByRole("button", { name: mjesec.slice(0, 4), exact: true }).click();
   const kartica = page.getByRole("button", { name: new RegExp(`^${MJESECI_TEST[Number(mjesec.slice(5)) - 1]} ${mjesec.slice(0, 4)}:`) });
   const brojevi = async () => (await kartica.getAttribute("aria-label")).match(/(\d+) zakazano, (\d+) podsjetnika/).slice(1).map(Number);
   // podsjetnici se učitaju malo poslije termina — sačekaj
@@ -743,7 +745,16 @@ await korak("Termini: podsjetnik iz servisa je u Terminima, raspored po mjesecim
   const termin = glavni().locator("div", { hasText: "Zamjena kočionih diskova" }).filter({ has: page.getByRole("button", { name: "Pomjeri" }) }).last();
   await ocekuj(termin.getByText("10:00"), "zakazani termin u mjesecu");
   if (await glavni().locator("[data-podsjetnik]", { hasText: "Zamjena kočionih diskova" }).count()) throw new Error("podsjetnik ostao pored termina");
-  await dugme("Prikaži sve mjesece").click();
+  await dugme(`Prikaži cijelu ${mjesec.slice(0, 4)}.`).click();
+  // izbor godine: sljedeća godina ima svih 12 mjeseci, i novembar i decembar
+  const sljedeca = String(new Date().getFullYear() + 1);
+  await godine.getByRole("button", { name: sljedeca, exact: true }).click();
+  for (const m of ["Januar", "Novembar", "Decembar"])
+    await ocekuj(page.getByRole("button", { name: new RegExp(`^${m} ${sljedeca}:`) }), `${m} ${sljedeca}`);
+  const kartice = page.getByLabel("Popunjenost po mjesecima").getByRole("button");
+  if ((await kartice.count()) !== 12) throw new Error("mjeseci u godini: " + (await kartice.count()));
+  await snimi("24-termini-sljedeca-godina");
+  await godine.getByRole("button", { name: String(new Date().getFullYear()), exact: true }).click();
 });
 
 // ── QA nalazi (izvještaj 29.11.2026) ──
@@ -1026,6 +1037,104 @@ await korak("Novi računar: prazna knjiga → „Vrati podatke iz kopije…“ s
   if (store.get("firma")?.naziv !== "Autoservis Arnel") throw new Error("postavke nisu vraćene: " + store.get("firma")?.naziv);
   if (store.get("folder_kopija_usb") !== USB) throw new Error("USB folder ovog računara je pregažen");
   if (await tekst("Prelazite na novi računar?").count()) throw new Error("ponuda ostala poslije vraćanja");
+});
+
+// ── Historija (fakture i servisi kroz godine, prodana i obrisana vozila) ──
+const pretragaHistorije = () => glavni().getByLabel("Pretraga servisa i faktura");
+const godineHistorije = () => glavni().getByRole("group", { name: "Godina" });
+const sazetakHistorije = () => glavni().getByLabel("Sažetak");
+
+await korak("Historija: Servisi i fakture — pretraga po broju fakture i izbor godine", async () => {
+  await idiSvjeze("/servisi?tab=sve");
+  await ocekuj(godineHistorije().getByRole("button", { name: "Sve godine" }), "izbor godine");
+  await pretragaHistorije().fill("113/2026");
+  await ocekuj(sazetakHistorije().filter({ hasText: /^1 faktura · / }), "tačno jedna faktura 113/2026");
+  await glavni().getByRole("button", { name: /^113\/2026/ }).click();
+  await ocekuj(page.getByRole("heading", { name: "113/2026" }), "faktura 113/2026");
+  await page.goBack();
+  if ((await pretragaHistorije().inputValue()) !== "113/2026") throw new Error("pretraga se izgubila poslije „Nazad“");
+  await pretragaHistorije().fill("");
+  const [{ g }] = await sql("SELECT MIN(godina) AS g FROM faktura");
+  const [{ n }] = await sql("SELECT COUNT(*) AS n FROM faktura WHERE godina = ?", [g]);
+  await godineHistorije().getByRole("button", { name: `${g}.` }).click();
+  await ocekuj(sazetakHistorije().filter({ hasText: new RegExp(`^${n} faktur`) }), `${n} faktura u ${g}.`);
+  await glavni().getByRole("tab", { name: /Svi servisi/ }).click();
+  await ocekuj(glavni().getByRole("tab", { name: /Svi servisi/, selected: true }), "tab Svi servisi");
+  if (!page.url().includes(`godina=${g}`)) throw new Error("godina se izgubila pri promjeni taba");
+  await pretragaHistorije().fill("nepostojeci xyz");
+  await ocekuj(tekst("Nema servisa za „nepostojeci xyz“"), "poruka kad nema rezultata");
+});
+
+await korak("Historija: prodano pa obrisano vozilo — servisi ostaju kod starog vlasnika", async () => {
+  const stari = await pozoviMost("dodaj_klijenta", {
+    k: { ime: "Stari Vlasnik", telefon: "062 555 111", adresa: "", vozilo: { registracija: "H22-J-333", model: "Opel Astra", godiste: 2010, sasija: "" } },
+  });
+  await pozoviMost("sacuvaj_servis", {
+    s: {
+      vozilo_id: stari.vozilo_id, datum: zaDana(-30), km: 150000, opis: "Mali servis Astra", nacin: "gotovina", placeno_sada: 0,
+      stavke: [{ stavka_id: null, opis: "Mali servis Astra", vrsta: "rad", kolicina: 1, jm: "usl.", cijena: 50 }],
+      podsjetnici: [], razlozi: [], napravi_fakturu: true, danas: zaDana(0), firma: null,
+    },
+  });
+  const kupac = await pozoviMost("dodaj_klijenta", { k: { ime: "Novi Kupac", telefon: "062 555 222", adresa: "", vozilo: null } });
+  await pozoviMost("promijeni_vlasnika", { voziloId: stari.vozilo_id, klijentId: kupac.klijent_id });
+
+  await idiSvjeze(`/vozilo/${stari.vozilo_id}`);
+  await ocekuj(glavni().getByText("Vlasnik tada:"), "„Vlasnik tada“ na starom servisu");
+  await ocekuj(glavni().getByRole("button", { name: "Stari Vlasnik" }), "ime starog vlasnika");
+  await idiSvjeze(`/klijent/${kupac.klijent_id}`);
+  await ocekuj(tekst("Još nema upisanih servisa."), "novi vlasnik nema tuđe servise");
+  await idiSvjeze(`/klijent/${stari.klijent_id}`);
+  await ocekuj(tekst("Mali servis Astra"), "stari vlasnik i dalje vidi svoj servis");
+  // stari vlasnik se obriše → stranica ostaje kao historija
+  await dugme("Uredi").first().click();
+  await dugme("Obriši klijenta…").click();
+  await dugme("Da, obriši").click();
+  await toast("je obrisan iz knjige");
+  await idiSvjeze(`/klijent/${stari.klijent_id}`);
+  await ocekuj(tekst("Klijent je obrisan"), "traka „obrisan“");
+  await ocekuj(tekst("Mali servis Astra"), "historija obrisanog klijenta");
+  if (await dugme("Upiši servis").count()) throw new Error("obrisan klijent nudi Upiši servis");
+  // vozilo se obriše → knjiga vozila ostaje
+  await pozoviMost("obrisi_vozilo", { voziloId: stari.vozilo_id });
+  await idiSvjeze(`/vozilo/${stari.vozilo_id}`);
+  await ocekuj(tekst("Vozilo je obrisano"), "traka „obrisano“");
+  await ocekuj(tekst("Mali servis Astra"), "knjiga obrisanog vozila");
+  if (await dugme("Uredi vozilo").count()) throw new Error("obrisano vozilo nudi Uredi");
+  await snimi("25-obrisano-vozilo-historija");
+  // u listi faktura kupac je onaj sa fakture
+  await idiSvjeze("/servisi?tab=sve&q=astra");
+  await ocekuj(glavni().getByRole("button", { name: /Stari Vlasnik/ }), "kupac na fakturi u listi");
+  await snimi("26-historija-pretraga-kupac");
+});
+
+await korak("U 2029. godini: nova faktura je 001/2029, a fakture iz 2026. se i dalje nađu", async () => {
+  await page.clock.setFixedTime(new Date("2029-03-15T10:00:00"));
+  await idiSvjeze("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await dugme("+ Zamjena ulja").click();
+  await dugme("Sačuvaj servis").click();
+  await toast("spremna za štampu");
+  await ocekuj(page.getByRole("heading", { name: "001/2029" }), "prva faktura u 2029. je 001/2029");
+  const [{ datum }] = await sql("SELECT datum FROM faktura WHERE godina = 2029");
+  if (datum !== "2029-03-15") throw new Error("datum fakture: " + datum);
+
+  await idiSvjeze("/servisi?tab=sve");
+  for (const g of ["2029.", "2026."]) await ocekuj(godineHistorije().getByRole("button", { name: g }), `godina ${g}`);
+  await godineHistorije().getByRole("button", { name: "2029." }).click();
+  await ocekuj(sazetakHistorije().filter({ hasText: /^1 faktura · / }), "u 2029. jedna faktura");
+  await godineHistorije().getByRole("button", { name: "2026." }).click();
+  await pretragaHistorije().fill("113");
+  await glavni().getByRole("button", { name: /^113\/2026/ }).click();
+  await ocekuj(page.getByRole("heading", { name: "113/2026" }), "faktura iz 2026. otvorena u 2029.");
+  await snimi("27-faktura-2026-u-2029");
+
+  await idiSvjeze("/servisi?tab=mjeseci");
+  await glavni().getByRole("button", { name: "2026.", exact: true }).click();
+  await ocekuj(tekst("Ukupno 2026."), "promet za 2026. u 2029.");
+  await ocekuj(glavni().getByRole("button", { name: "2029.", exact: true }), "i 2029. u prometu");
+  await snimi("28-promet-2026-u-2029");
 });
 
 await korak("Nema grešaka u konzoli browsera", async () => {

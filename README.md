@@ -40,7 +40,8 @@ Testiraju snimanje servisa, fakture, uplate, storno, brisanje, cijene, lozinku i
 | Postavke | isti folder, `postavke.json` | isti folder, `postavke.json` |
 | Rezervne kopije (zadano) | `~/Documents/Servisna knjiga/Kopije` | `Dokumenti\Servisna knjiga\Kopije` |
 
-Kopija se pravi automatski pri pokretanju i zatvaranju; čuva se zadnjih 30.
+Kopija se pravi automatski pri pokretanju, zatvaranju i nakon izmjena; čuva se zadnjih 20, po jedna
+dnevno 60 dana i po jedna za svaki mjesec zauvijek (baza sa 5 godina rada je ~6 MB).
 
 ## Struktura
 
@@ -73,11 +74,17 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
 - Brisanje klijenta/vozila/stavke je „soft delete“ — historija ostaje. Klijent/vozilo sa dugom se ne
   briše; zakazani termini se otkazuju. Vozilo može promijeniti vlasnika (knjiga ide sa vozilom).
 - Termini: zakazani termini i podsjetnici (rok danas ili kasnije, još nezakazani) po mjesecima, sa
-  pregledom popunjenosti narednih 12 mjeseci; „Zakaži termin“ pretvara podsjetnik u termin.
+  pregledom popunjenosti po godinama (januar–decembar); „Zakaži termin“ pretvara podsjetnik u termin.
 - Poziv „Dolazi“ važi dok termin ne prođe (bez termina 14 dana); otkazan termin vraća klijenta na zvanje.
 - Lozinka: pri postavljanju se dobije kod za oporavak („Zaboravili ste lozinku?“ na prijavi).
 - Rezervne kopije: pri pokretanju, pri zatvaranju i nakon izmjena (najviše jednom u 5 min), u glavni
-  folder i u drugi folder (USB stik) ako je priključen. Čuva se zadnjih 20 + po jedna dnevno 60 dana.
+  folder i u drugi folder (USB stik) ako je priključen. Čuva se zadnjih 20 + po jedna dnevno 60 dana
+  + po jedna mjesečna zauvijek.
+- Historija: ništa se ne briše trajno. „Servisi i fakture“ ima izbor godine i pretragu (broj fakture
+  „113/2026“, ime, registracija, opis, datum), pa se i za nekoliko godina nađe svaka stara faktura.
+  Servis pamti vlasnika u trenutku servisa (migracija v6): kad se vozilo proda, stari servisi ostaju
+  kod starog vlasnika, a knjiga vozila pokazuje „Vlasnik tada“. Obrisan klijent/vozilo se i dalje
+  otvara (iz liste servisa/faktura) — samo za pregled.
   Kopija nosi i Postavke; „Vrati iz kopije“ radi i sa USB-a (novi računar: Pregled to nudi sam).
 - Nova verzija aplikacije: prije nadogradnje baze automatski se pravi kopija („prije-azuriranja“).
   Baza je u `%APPDATA%\ba.arnel.servisna-knjiga\knjiga.db` — reinstalacija je ne dira.

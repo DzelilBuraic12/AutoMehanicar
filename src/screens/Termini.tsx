@@ -25,14 +25,8 @@ type Unos =
   | { vrsta: "termin"; datum: string; kljuc: string; t: Termin }
   | { vrsta: "podsjetnik"; datum: string; kljuc: string; p: Poziv };
 
-/** "2026-11" i narednih 11 mjeseci */
-function sljedecih12(danas: string): string[] {
-  const d = new Date(danas.slice(0, 7) + "-01T00:00:00");
-  return Array.from({ length: 12 }, (_, i) => {
-    const m = new Date(d.getFullYear(), d.getMonth() + i, 1);
-    return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`;
-  });
-}
+/** Januar–decembar izabrane godine: "2027-01" … "2027-12" */
+const mjeseciGodine = (g: number) => Array.from({ length: 12 }, (_, i) => `${g}-${String(i + 1).padStart(2, "0")}`);
 
 const brojeva = (n: number, jedan: string, dva: string, pet: string) => `${n} ${mnozina(n, jedan, dva, pet)}`;
 
@@ -44,6 +38,8 @@ export function Termini() {
   const danas = isoDatum();
   const noviOtvoren = params.has("novi");
   const izabran = params.get("mjesec");
+  const tekucaGodina = Number(danas.slice(0, 4));
+  const godina = Number(params.get("godina")) || (izabran ? Number(izabran.slice(0, 4)) : tekucaGodina);
 
   const propusteni = lista.filter((t) => t.status === "zakazan" && t.datum < danas);
   const unosi: Unos[] = [
@@ -56,9 +52,14 @@ export function Termini() {
     const u = uMjesecu(m);
     return { termina: u.filter((x) => x.vrsta === "termin").length, podsjetnika: u.filter((x) => x.vrsta === "podsjetnik").length };
   };
-  const mjeseciSaUnosima = [...new Set(unosi.map((u) => u.datum.slice(0, 7)))];
+  // Godine za izbor: od tekuće do zadnje u kojoj ima termina ili podsjetnika (najmanje i sljedeća), bez rupa.
+  const zadnjaGodina = Math.max(tekucaGodina + 1, godina, ...unosi.map((u) => Number(u.datum.slice(0, 4))));
+  const godine = Array.from({ length: zadnjaGodina - tekucaGodina + 1 }, (_, i) => tekucaGodina + i);
+  const mjeseciSaUnosima = [...new Set(unosi.map((u) => u.datum.slice(0, 7)))].filter((m) => m.startsWith(String(godina)));
   const prikazani = izabran ? [izabran] : mjeseciSaUnosima;
-  const izaberi = (m: string | null) => setParams(m ? { mjesec: m } : {}, { replace: true });
+  const izaberi = (m: string | null) =>
+    setParams(m ? { mjesec: m } : godina !== tekucaGodina ? { godina: String(godina) } : {}, { replace: true });
+  const izaberiGodinu = (g: number) => setParams(g !== tekucaGodina ? { godina: String(g) } : {}, { replace: true });
 
   return (
     <div className={s.ekran}>
@@ -85,7 +86,33 @@ export function Termini() {
         />
       )}
 
-      <PregledMjeseci mjeseci={sljedecih12(danas)} brojevi={brojevi} izabran={izabran} onIzbor={izaberi} />
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <span style={{ fontSize: 15, fontWeight: 600, color: "var(--prigusen)" }}>Godina</span>
+        <div role="group" aria-label="Godina" style={{ display: "flex", gap: 3, padding: 3, border: "1px solid var(--ivica-input)", borderRadius: 9, background: "#fff" }}>
+          {godine.map((g) => (
+            <button
+              key={g}
+              aria-pressed={g === godina}
+              onClick={() => izaberiGodinu(g)}
+              style={{
+                height: 34,
+                padding: "0 16px",
+                border: "none",
+                borderRadius: 6,
+                background: g === godina ? "var(--tekst)" : "transparent",
+                color: g === godina ? "var(--sidebar)" : "var(--tekst-2)",
+                fontSize: 15,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {g}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <PregledMjeseci mjeseci={mjeseciGodine(godina)} trenutni={danas.slice(0, 7)} brojevi={brojevi} izabran={izabran} onIzbor={izaberi} />
 
       {propusteni.length === 0 && unosi.length === 0 && !noviOtvoren && (
         <div className={s.prazno} style={{ border: "1px solid var(--ivica)", borderRadius: 10 }}>
@@ -93,7 +120,7 @@ export function Termini() {
         </div>
       )}
 
-      {propusteni.length > 0 && !izabran && (
+      {propusteni.length > 0 && !izabran && godina === tekucaGodina && (
         <Grupa naslov="Propušteni — nisu došli" boja="var(--crveno)" pod={brojeva(propusteni.length, "termin", "termina", "termina")}>
           {propusteni.map((t) => (
             <RedTermina key={t.id} t={t} danas={danas} saDatumom />
@@ -105,8 +132,14 @@ export function Termini() {
         <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 15, color: "var(--tekst-2)" }}>
           <span>Prikazan je samo <b>{fmtMjesecGodina(izabran).toLowerCase()}</b>.</span>
           <button className="dugme-sekundarno" style={{ height: 34, fontSize: 14, padding: "0 12px" }} onClick={() => izaberi(null)}>
-            Prikaži sve mjesece
+            Prikaži cijelu {godina}.
           </button>
+        </div>
+      )}
+
+      {!izabran && prikazani.length === 0 && unosi.length > 0 && (
+        <div className={s.prazno} style={{ border: "1px solid var(--ivica)", borderRadius: 10 }}>
+          U {godina}. godini još nema zakazanih termina ni podsjetnika.
         </div>
       )}
 
@@ -150,26 +183,30 @@ function Grupa({ naslov, boja, pod, children }: { naslov: string; boja: string; 
 /** 12 mjeseci: koliko je koji popunjen (zakazani termini + podsjetnici). Klik = samo taj mjesec. */
 function PregledMjeseci({
   mjeseci,
+  trenutni,
   brojevi,
   izabran,
   onIzbor,
 }: {
   mjeseci: string[];
+  /** "2026-11" — mjeseci prije njega su prošli. */
+  trenutni: string;
   brojevi: (m: string) => { termina: number; podsjetnika: number };
   izabran: string | null;
   onIzbor: (m: string | null) => void;
 }) {
   const max = Math.max(1, ...mjeseci.map((m) => brojevi(m).termina + brojevi(m).podsjetnika));
-  const godina = mjeseci[0].slice(0, 4);
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0,1fr))", gap: 10 }} aria-label="Popunjenost po mjesecima">
       {mjeseci.map((m) => {
         const b = brojevi(m);
         const ukupno = b.termina + b.podsjetnika;
         const aktivan = izabran === m;
+        const proslo = m < trenutni;
         return (
           <button
             key={m}
+            disabled={proslo}
             onClick={() => onIzbor(aktivan ? null : m)}
             aria-pressed={aktivan}
             aria-label={`${fmtMjesecGodina(m)}: ${b.termina} zakazano, ${b.podsjetnika} podsjetnika`}
@@ -182,13 +219,13 @@ function PregledMjeseci({
               borderRadius: 10,
               background: aktivan ? "var(--bakar-bg)" : "var(--kartica)",
               textAlign: "left",
-              cursor: "pointer",
+              cursor: proslo ? "default" : "pointer",
               color: "var(--tekst)",
+              opacity: proslo ? 0.45 : 1,
             }}
           >
-            <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--prigusen)" }}>
+            <span style={{ fontSize: 13.5, fontWeight: 600, color: m === trenutni ? "var(--bakar-hover)" : "var(--prigusen)" }}>
               {MJESECI[Number(m.slice(5)) - 1]}
-              {m.slice(0, 4) !== godina ? ` ${m.slice(0, 4)}.` : ""}
             </span>
             <span style={{ fontFamily: "var(--font-naslov)", fontSize: 26, lineHeight: 1, color: ukupno ? "var(--tekst)" : "var(--labela)" }}>
               {ukupno}
@@ -199,6 +236,8 @@ function PregledMjeseci({
                   <span><Tacka boja="var(--bakar)" /> {b.termina} zakazano</span>
                   <span><Tacka boja="var(--bakar-ivica)" /> {brojeva(b.podsjetnika, "podsjetnik", "podsjetnika", "podsjetnika")}</span>
                 </>
+              ) : proslo ? (
+                "prošlo"
               ) : (
                 "slobodno"
               )}

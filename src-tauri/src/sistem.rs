@@ -74,7 +74,8 @@ pub async fn lista_stampaca() -> Rezultat<Vec<Stampac>> {
 // `postavke_kopija` sa Postavkama (podaci firme, lozinka…), da se na novom računaru vrati sve.
 // Naziv: „Servisna knjiga 2026-11-28 08-12-05 pokretanje.db“.
 // Ista kopija ide i u drugi folder (USB stik) ako je podešen i priključen.
-// Čuva se zadnjih CUVAJ_ZADNJIH, a od starijih po jedna (najnovija) za svaki dan unazad CUVAJ_DANA dana.
+// Čuva se zadnjih CUVAJ_ZADNJIH, od starijih po jedna (najnovija) za svaki dan unazad CUVAJ_DANA dana,
+// i zauvijek po jedna (najnovija) za svaki mjesec.
 
 pub const PREFIKS: &str = "Servisna knjiga ";
 const CUVAJ_ZADNJIH: usize = 20;
@@ -265,14 +266,18 @@ fn dan_broj(datum: &str) -> Option<i64> {
     Some(era * 146_097 + doe - 719_468)
 }
 
-/// Čuva zadnjih CUVAJ_ZADNJIH kopija, a od starijih najnoviju za svaki dan unazad CUVAJ_DANA dana.
+/// Čuva zadnjih CUVAJ_ZADNJIH kopija, od starijih najnoviju za svaki dan unazad CUVAJ_DANA dana,
+/// i zauvijek najnoviju kopiju svakog mjeseca (historija: i za nekoliko godina postoji stanje
+/// knjige s kraja svakog mjeseca, ~12 malih fajlova godišnje).
 fn ocisti_stare(folder: &Path) {
     let kopije = kopije_u(folder); // najnovije prve
     let Some(najnovija) = kopije.first().and_then(|k| dan_broj(&k.vrijeme)) else { return };
     let mut dani = std::collections::HashSet::new();
+    let mut mjeseci = std::collections::HashSet::new();
     for (i, k) in kopije.iter().enumerate() {
         let dan = dan_broj(&k.vrijeme).unwrap_or(i64::MIN);
-        let cuvaj = i < CUVAJ_ZADNJIH || (najnovija - dan <= CUVAJ_DANA && dani.insert(dan));
+        let prva_u_mjesecu = mjeseci.insert(k.vrijeme.get(0..7).unwrap_or_default().to_string());
+        let cuvaj = i < CUVAJ_ZADNJIH || (najnovija - dan <= CUVAJ_DANA && dani.insert(dan)) || prva_u_mjesecu;
         if i < CUVAJ_ZADNJIH {
             dani.insert(dan);
         }
@@ -319,6 +324,15 @@ pub async fn vrati_kopiju_u(pool: &Pool<Sqlite>, putanja: &str) -> Rezultat<Opti
                     .await
                     .map_err(|e| e.to_string())?;
             }
+        }
+        // Kopija iz starije verzije nema vlasnika na servisu → sadašnji vlasnik vozila.
+        let ima_vlasnika: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info('servis') WHERE name = 'klijent_id'")
+                .fetch_one(&mut *c)
+                .await
+                .map_err(|e| e.to_string())?;
+        if ima_vlasnika > 0 {
+            sqlx::query(crate::POPUNI_VLASNIKA_SERVISA).execute(&mut *c).await.map_err(|e| e.to_string())?;
         }
         sqlx::query("COMMIT").execute(&mut *c).await.map_err(|e| e.to_string())?;
         // Postavke iz kopije (starije kopije ih nemaju).
@@ -456,6 +470,7 @@ mod testovi {
         sqlx::raw_sql(crate::SHEMA_V2).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V4).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V5).execute(&pool).await.unwrap();
+        sqlx::raw_sql(crate::SHEMA_V6).execute(&pool).await.unwrap();
         pool
     }
 
@@ -499,6 +514,31 @@ mod testovi {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Kopija iz verzije prije v6 (servis bez vlasnika) → vraćeni servisi dobiju vlasnika vozila.
+    #[tokio::test]
+    async fn vracanje_stare_kopije_popuni_vlasnika_servisa() {
+        let dir = privremeni_folder("stara-kopija");
+        let opts = SqliteConnectOptions::new().filename(dir.join("stara.db")).create_if_missing(true);
+        let stara = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
+        for s in [crate::SHEMA_V1, crate::SHEMA_V2, crate::SHEMA_V4, crate::SHEMA_V5] {
+            sqlx::raw_sql(s).execute(&stara).await.unwrap();
+        }
+        sqlx::raw_sql(
+            "INSERT INTO klijent (id, ime) VALUES (7, 'Emir');
+             INSERT INTO vozilo (id, klijent_id, registracija, model) VALUES (3, 7, 'A12-B-345', 'Golf');
+             INSERT INTO servis (vozilo_id, datum, nacin_placanja) VALUES (3, '2026-05-01', 'gotovina');",
+        )
+        .execute(&stara)
+        .await
+        .unwrap();
+        stara.close().await;
+        let pool = baza_u(&dir).await;
+        vrati_kopiju_u(&pool, &dir.join("stara.db").to_string_lossy()).await.unwrap();
+        let k: Option<i64> = sqlx::query_scalar("SELECT klijent_id FROM servis").fetch_one(&pool).await.unwrap();
+        assert_eq!(k, Some(7));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn prazne_kopije(folder: &Path, imena: &[String]) {
         std::fs::create_dir_all(folder).unwrap();
         for i in imena {
@@ -507,7 +547,7 @@ mod testovi {
     }
 
     #[tokio::test]
-    async fn cuva_zadnjih_20_i_jednu_dnevno_60_dana() {
+    async fn cuva_zadnjih_20_jednu_dnevno_60_dana_i_mjesecne_zauvijek() {
         let dir = privremeni_folder("ciscenje");
         let pool = baza_u(&dir).await;
         let kopije = dir.join("Kopije");
@@ -519,15 +559,19 @@ mod testovi {
                 imena.push(format!("{PREFIKS}2026-{m:02}-{d:02} {sat:02}-00-00 promjena.db"));
             }
         }
+        // stare kopije: januar 2025 (dvije) i mart 2024
         imena.push(format!("{PREFIKS}2025-01-05 08-00-00 zatvaranje.db"));
+        imena.push(format!("{PREFIKS}2025-01-03 08-00-00 zatvaranje.db"));
+        imena.push(format!("{PREFIKS}2024-03-28 17-00-00 zatvaranje.db"));
         prazne_kopije(&kopije, &imena);
         ocisti_stare(&kopije);
         let ostale = kopije_u(&kopije);
-        // 20 najnovijih (≈7 dana) + po jedna za svaki od preostalih 23 dana; stara iz 2025 obrisana
+        // 20 najnovijih (≈7 dana) + po jedna za svaki od preostalih 23 dana + najnovija iz svakog starog mjeseca
         let dani: std::collections::HashSet<&str> = ostale.iter().map(|k| &k.vrijeme[..10]).collect();
-        assert_eq!(dani.len(), 30, "svaki dan ima bar jednu kopiju");
-        assert_eq!(ostale.len(), 20 + 23);
-        assert!(ostale.iter().all(|k| !k.vrijeme.starts_with("2025")));
+        assert_eq!(dani.len(), 30 + 2, "svaki dan ima bar jednu kopiju");
+        assert_eq!(ostale.len(), 20 + 23 + 2);
+        let stare: Vec<&str> = ostale.iter().filter(|k| k.vrijeme < "2026".to_string()).map(|k| &k.vrijeme[..10]).collect();
+        assert_eq!(stare, vec!["2025-01-05", "2024-03-28"], "mjesečna kopija ostaje zauvijek");
         // napravljena kopija je najnovija
         napravi_kopiju_u(&pool, &kopije, "rucna").await.unwrap();
         assert_eq!(kopije_u(&kopije)[0].vrsta, "rucna");

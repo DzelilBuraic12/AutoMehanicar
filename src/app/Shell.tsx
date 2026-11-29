@@ -79,7 +79,7 @@ export function Shell() {
           onZakljucaj={() => setZakljucano(true)}
         />
         <main
-          key={pathname + search}
+          key={pathname === "/servisi" ? pathname : pathname + search}
           style={{ flex: 1, minWidth: 0, overflow: "auto", padding: "30px 40px 44px", background: "var(--bg)" }}
         >
           {spremno && <Outlet />}
