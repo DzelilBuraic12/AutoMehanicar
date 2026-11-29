@@ -1070,6 +1070,42 @@ await korak("Obavijesti: obriši podsjetnik → nestane i sa vozila, ostane u hi
   if ((await bedz()) !== prije) throw new Error("bedž nije vraćen");
 });
 
+await korak("Obavijesti: „Treba nazvati sada“ = broj na zvonu; Obriši sve… (izbor + druga potvrda), pa Vrati sve", async () => {
+  const bedz = async () => Number((await page.getByRole("link", { name: /Obavijesti/ }).innerText()).match(/\d+/)?.[0] ?? 0);
+  const obrisanih = async () => (await sql("SELECT COUNT(*) AS n FROM podsjetnik WHERE obrisan_at IS NOT NULL"))[0].n;
+  await idiSvjeze("/obavijesti");
+  const prije = await bedz();
+  const brojevi = glavni().getByLabel("Brojevi obavijesti");
+  const treba = Number((await brojevi.getByText("Treba nazvati sada").innerText()).match(/\d+/)[0]);
+  if (treba !== prije) throw new Error(`„Treba nazvati sada“ ${treba}, a na zvonu ${prije}`);
+  const prijeBrisanja = await obrisanih();
+
+  const otvori = async () => {
+    await dugme("Obriši sve…").click();
+    const d = glavni().getByRole("dialog", { name: "Obriši obavijesti" });
+    await d.getByLabel(/Sve koji kasne/).check();
+    const n = Number((await d.getByRole("button", { name: /^Obriši \d+ podsjetnik/ }).innerText()).match(/\d+/)[0]);
+    await d.getByRole("button", { name: /^Obriši \d+ podsjetnik/ }).click();
+    await ocekuj(d.getByText(`Sigurno obrisati ${n} podsjetnik`), "druga potvrda");
+    return [d, n];
+  };
+  let [d, n] = await otvori();
+  await d.getByRole("button", { name: "Ne, odustani" }).click();
+  if ((await obrisanih()) !== prijeBrisanja) throw new Error("„Ne, odustani“ je ipak obrisao");
+  [d, n] = await otvori();
+  if (n < 2) throw new Error("premalo podsjetnika koji kasne za test: " + n);
+  await d.getByRole("button", { name: /^Da, obriši/ }).click();
+  await toast(`Obrisano ${n} podsjetnik`);
+  if ((await obrisanih()) !== prijeBrisanja + n) throw new Error(`obrisano ${(await obrisanih()) - prijeBrisanja}, a trebalo ${n}`);
+  if (await glavni().getByText("Kasne sa servisom").count()) throw new Error("grupa „Kasne“ ostala");
+  await snimi("24c-obavijesti-obrisi-sve");
+  await glavni().getByRole("note").getByRole("button", { name: /^Vrati/ }).click();
+  await toast(`Vraćeno ${n} podsjetnik`);
+  if ((await obrisanih()) !== prijeBrisanja) throw new Error("Vrati sve nije vratio sve");
+  await ocekuj(glavni().getByText("Kasne sa servisom"), "grupa „Kasne“ vraćena");
+  if ((await bedz()) !== prije) throw new Error("bedž nije kao prije");
+});
+
 // ── Historija (fakture i servisi kroz godine, prodana i obrisana vozila) ──
 const pretragaHistorije = () => glavni().getByLabel("Pretraga servisa i faktura");
 const godineHistorije = () => glavni().getByRole("group", { name: "Godina" });

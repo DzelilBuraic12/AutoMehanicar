@@ -262,6 +262,32 @@ export async function obrisiPodsjetnik(id: number) {
   await d.execute("UPDATE podsjetnik SET obrisan_at = datetime('now', 'localtime') WHERE id = $1 AND obrisan_at IS NULL", [id]);
 }
 
+/** Obriši više podsjetnika odjednom (Obavijesti → „Obriši sve…“); svi dobiju isto vrijeme brisanja. */
+export async function obrisiPodsjetnike(ids: number[]) {
+  const d = await db();
+  await d.execute(
+    `UPDATE podsjetnik SET obrisan_at = datetime('now', 'localtime')
+     WHERE obrisan_at IS NULL AND id IN (SELECT value FROM json_each($1))`,
+    [JSON.stringify(ids)],
+  );
+}
+
+/** Zadnje brisanje (jedan ili više podsjetnika obrisanih u istom trenutku). */
+export async function zadnjeBrisanjePodsjetnika(): Promise<{ kada: string; n: number } | null> {
+  const d = await db();
+  const [r] = await d.select<{ kada: string | null; n: number }[]>(
+    `SELECT obrisan_at AS kada, COUNT(*) AS n FROM podsjetnik
+     WHERE obrisan_at = (SELECT MAX(obrisan_at) FROM podsjetnik)`,
+  );
+  return r?.kada ? { kada: r.kada, n: r.n } : null;
+}
+
+/** Poništi zadnje brisanje: podsjetnici se vraćaju tačno kakvi su bili (i sa rezultatom poziva). */
+export async function vratiBrisanjePodsjetnika(kada: string) {
+  const d = await db();
+  await d.execute("UPDATE podsjetnik SET obrisan_at = NULL WHERE obrisan_at = $1", [kada]);
+}
+
 /** Vrati obrisan podsjetnik — opet je na listi za zvanje, kao da još nije zvan. */
 export async function vratiPodsjetnik(id: number) {
   const d = await db();

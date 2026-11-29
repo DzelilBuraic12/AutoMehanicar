@@ -3,7 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { Tablica } from "../components/Tablica";
 import { usePostavke } from "../data/postavke";
 import { useToast } from "../app/Toast";
-import { labelaPoziva, obrisiPodsjetnik, podsjetnici, upisiPoziv, type Poziv } from "../data/upiti";
+import {
+  labelaPoziva, obrisiPodsjetnik, obrisiPodsjetnike, podsjetnici, upisiPoziv, vratiBrisanjePodsjetnika,
+  zadnjeBrisanjePodsjetnika, type Poziv,
+} from "../data/upiti";
+import { isoDatum, mnozina } from "../lib/format";
 import { osvjezi, useUpit } from "../data/useUpit";
 import s from "./Lista.module.css";
 
@@ -19,6 +23,13 @@ export function Obavijesti() {
   const navigate = useNavigate();
   const { dana_prije } = usePostavke();
   const { podaci: svi = [] } = useUpit(() => podsjetnici(dana_prije, new Date(), true), [dana_prije]);
+  const { podaci: zadnje } = useUpit(zadnjeBrisanjePodsjetnika);
+  const toast = useToast();
+
+  // Broj na zvonu u meniju = „treba nazvati sada“ (isto pravilo kao u Shell.tsx).
+  const trebaNazvati = svi.filter((p) => p.grupa !== "kasnije" && !p.rezultat).length;
+  const vecZvani = svi.filter((p) => p.rezultat).length;
+  const rokDolazi = svi.filter((p) => p.grupa === "kasnije" && !p.rezultat).length;
 
   const grupe = [
     { naslov: "Kasne sa servisom", boja: "var(--crveno)", redovi: svi.filter((p) => p.grupa === "kasni") },
@@ -39,6 +50,45 @@ export function Obavijesti() {
           treba (npr. klijent ne dolazi) obrišite — ostaje zapisan u historiji vozila.
         </span>
       </div>
+
+      {svi.length > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+          <div aria-label="Brojevi obavijesti" style={{ display: "flex", gap: 8, flexWrap: "wrap", flex: 1 }}>
+            <Broj labela="Treba nazvati sada" n={trebaNazvati} jako pomoc="Ovaj broj je na zvonu u meniju: kasne ili su na red, a još nisu zvani." />
+            <Broj labela="Već zvani" n={vecZvani} pomoc="Rekli su „Ne treba mu“, „Dolazi“, „Zvati za mjesec“ ili se nisu javili." />
+            <Broj labela="Rok tek dolazi" n={rokDolazi} pomoc={`Rok je za više od ${dana_prije} dana — još ih ne treba zvati.`} />
+            <Broj labela="Ukupno" n={svi.length} />
+          </div>
+          <ObrisiSve svi={svi} />
+        </div>
+      )}
+
+      {zadnje && zadnje.kada.slice(0, 10) === isoDatum() && (
+        <div
+          role="note"
+          style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", border: "1px solid var(--ivica)", borderRadius: 10, background: "var(--razdjelnik)", fontSize: 15 }}
+        >
+          <span style={{ flex: 1 }}>
+            Danas u {zadnje.kada.slice(11, 16)} obrisano: <b>{zadnje.n} {mnozina(zadnje.n, "podsjetnik", "podsjetnika", "podsjetnika")}</b>.
+            Ostali su u historiji vozila.
+          </span>
+          <button
+            className="dugme-sekundarno"
+            style={{ height: 34, fontSize: 14, padding: "0 12px" }}
+            onClick={async () => {
+              try {
+                await vratiBrisanjePodsjetnika(zadnje.kada);
+              } catch (e) {
+                return toast(String(e));
+              }
+              osvjezi();
+              toast(`Vraćeno ${zadnje.n} ${mnozina(zadnje.n, "podsjetnik", "podsjetnika", "podsjetnika")}.`);
+            }}
+          >
+            Vrati {zadnje.n > 1 ? "sve" : ""}
+          </button>
+        </div>
+      )}
 
       {svi.length === 0 && (
         <div className={s.prazno} style={{ border: "1px solid var(--ivica)", borderRadius: 10 }}>
@@ -61,6 +111,103 @@ export function Obavijesti() {
             </div>
           </div>
         ))}
+    </div>
+  );
+}
+
+function Broj({ labela, n, jako, pomoc }: { labela: string; n: number; jako?: boolean; pomoc?: string }) {
+  return (
+    <span
+      title={pomoc}
+      style={{
+        display: "flex",
+        alignItems: "baseline",
+        gap: 7,
+        padding: "7px 13px",
+        border: `1px solid ${jako ? "var(--bakar-ivica)" : "var(--ivica)"}`,
+        borderRadius: 9,
+        background: jako ? "var(--bakar-bg)" : "var(--kartica)",
+        fontSize: 14,
+        color: "var(--prigusen)",
+      }}
+    >
+      {labela}
+      <b style={{ fontSize: 17, color: jako ? "var(--bakar-hover)" : "var(--tekst)" }}>{n}</b>
+    </span>
+  );
+}
+
+type Izbor = "netreba" | "kasne" | "sve";
+
+/** „Obriši sve…“: izbor šta se briše, pa još jedna potvrda. Poslije se može „Vrati sve“. */
+function ObrisiSve({ svi }: { svi: Poziv[] }) {
+  const toast = useToast();
+  const [korak, setKorak] = useState<null | "izbor" | "potvrda">(null);
+  const [izbor, setIzbor] = useState<Izbor>("sve");
+  const opcije: { kljuc: Izbor; labela: string; redovi: Poziv[] }[] = [
+    { kljuc: "netreba", labela: "Samo one koji su rekli „Ne treba mu“", redovi: svi.filter((p) => p.rezultat === "netreba") },
+    { kljuc: "kasne", labela: "Sve koji kasne sa servisom", redovi: svi.filter((p) => p.grupa === "kasni") },
+    { kljuc: "sve", labela: "Sve obavijesti", redovi: svi },
+  ];
+  const izabrano = opcije.find((o) => o.kljuc === izbor)!;
+  const n = izabrano.redovi.length;
+  const podsjetnika = (x: number) => `${x} ${mnozina(x, "podsjetnik", "podsjetnika", "podsjetnika")}`;
+
+  async function obrisi() {
+    try {
+      await obrisiPodsjetnike(izabrano.redovi.map((p) => p.id));
+    } catch (e) {
+      return toast(String(e));
+    }
+    setKorak(null);
+    osvjezi();
+    toast(`Obrisano ${podsjetnika(n)}. Ostali su u historiji vozila.`);
+  }
+
+  if (!korak)
+    return (
+      <button className="dugme-sekundarno" style={{ height: 38, fontSize: 14.5, color: "var(--crveno)" }} onClick={() => setKorak("izbor")}>
+        Obriši sve…
+      </button>
+    );
+
+  return (
+    <div
+      role="dialog"
+      aria-label="Obriši obavijesti"
+      style={{ flexBasis: "100%", display: "flex", flexDirection: "column", gap: 12, padding: "16px 18px", border: "1px solid var(--ivica-dugme)", borderRadius: 10, background: "var(--kartica)" }}
+    >
+      {korak === "izbor" ? (
+        <>
+          <span style={{ fontSize: 16, fontWeight: 600 }}>Koje obavijesti obrisati?</span>
+          {opcije.map((o) => (
+            <label key={o.kljuc} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 15, opacity: o.redovi.length ? 1 : 0.5 }}>
+              <input type="radio" name="izbor-brisanja" checked={izbor === o.kljuc} disabled={!o.redovi.length} onChange={() => setIzbor(o.kljuc)} />
+              {o.labela} <span style={{ color: "var(--labela)" }}>({o.redovi.length})</span>
+            </label>
+          ))}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="dugme-primarno" style={{ background: "var(--crveno)" }} disabled={!n} onClick={() => setKorak("potvrda")}>
+              Obriši {podsjetnika(n)}…
+            </button>
+            <button className="dugme-sekundarno" onClick={() => setKorak(null)}>Odustani</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <span style={{ fontSize: 16, fontWeight: 600, color: "var(--crveno)" }}>Sigurno obrisati {podsjetnika(n)}?</span>
+          <span style={{ fontSize: 15, color: "var(--tekst-2)" }}>
+            Nestaće iz Obavijesti, Pregleda i Termina. Ostaju u historiji svakog vozila („Obrisani podsjetnici“), a
+            odmah poslije brisanja ih možete vratiti dugmetom „Vrati sve“.
+          </span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="dugme-primarno" style={{ background: "var(--crveno)" }} onClick={obrisi}>
+              Da, obriši {podsjetnika(n)}
+            </button>
+            <button className="dugme-sekundarno" onClick={() => setKorak(null)}>Ne, odustani</button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

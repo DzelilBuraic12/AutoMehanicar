@@ -78,6 +78,10 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
 - Podsjetnik se može obrisati u Obavijestima (npr. klijent kasni mjesecima ili više ne dolazi): nestaje iz
   Obavijesti, Pregleda, Termina i „Sljedeće na redu“ na vozilu, a ostaje na vozilu pod „Obrisani
   podsjetnici“ (sa datumom), odakle se može vratiti. Novi servis za isti razlog pravi novi podsjetnik.
+  „Obriši sve…“ (samo „Ne treba mu“ / svi koji kasne / sve) traži izbor i još jednu potvrdu; zadnje
+  brisanje od danas se vraća dugmetom „Vrati sve“.
+- Broj na zvonu (Obavijesti u meniju) = „Treba nazvati sada“: kasne ili su na red u narednih N dana, a
+  još nisu zvani. Stranica Obavijesti pokazuje i već zvane i one kojima rok tek dolazi.
 - Poziv „Dolazi“ važi dok termin ne prođe (bez termina 14 dana); otkazan termin vraća klijenta na zvanje.
 - Lozinka: pri postavljanju se dobije kod za oporavak („Zaboravili ste lozinku?“ na prijavi).
 - Rezervne kopije: pri pokretanju, pri zatvaranju i nakon izmjena (najviše jednom u 5 min), u glavni
