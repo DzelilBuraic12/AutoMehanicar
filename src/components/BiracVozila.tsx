@@ -49,7 +49,11 @@ export function BiracVozila({ vozila, pocetniUpit = "", onIzbor, nastavak }: Pro
           </button>
         ))}
         {pronadjena.length === 0 && (
-          <div className={s.nemaRezultata}>Nema „{q}“ u knjizi. Ako je novi klijent, upišite ga ispod.</div>
+          <div className={s.nemaRezultata}>
+            {q.trim()
+              ? `Nema „${q.trim()}“ u knjizi. Ako je novi klijent, upišite ga ispod.`
+              : "Knjiga je još prazna. Upišite prvog klijenta ispod."}
+          </div>
         )}
         {noviKlijent ? (
           <FormaKlijent

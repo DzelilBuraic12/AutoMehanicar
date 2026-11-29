@@ -97,14 +97,23 @@ export function RedTermina({ t, danas, kompaktno }: { t: Termin; danas: string; 
   const malo = { height: 36, padding: "0 12px", fontSize: 14 } as const;
 
   async function pomjeri() {
-    await pomjeriTermin(t.id, datum, vrijeme || null);
+    if (datum < danas) return toast("Taj datum je prošao. Odaberite današnji ili kasniji.");
+    try {
+      await pomjeriTermin(t.id, datum, vrijeme || null);
+    } catch (e) {
+      return toast(String(e));
+    }
     setRezim("normalno");
     osvjezi();
     toast(`Termin za ${t.ime} je pomjeren na ${fmtDatum(datum)}${vrijeme ? ` u ${vrijeme}` : ""}.`);
   }
 
   async function otkazi() {
-    await otkaziTermin(t.id);
+    try {
+      await otkaziTermin(t.id);
+    } catch (e) {
+      return toast(String(e));
+    }
     osvjezi();
     toast(`Termin za ${t.ime} je otkazan.`);
   }

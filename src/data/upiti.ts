@@ -480,11 +480,25 @@ export async function urediKlijenta(id: number, p: { ime: string; telefon: strin
   ]);
 }
 
+/** Ista tablica ne smije biti na dva vozila (isto pravilo kao provjeri_registraciju u Rustu). */
+async function provjeriRegistraciju(registracija: string, osimVozila?: number) {
+  const d = await db();
+  const [v] = await d.select<{ ime: string }[]>(
+    `SELECT k.ime FROM vozilo v JOIN klijent k ON k.id = v.klijent_id
+     WHERE v.obrisan_at IS NULL AND v.id <> $2
+       AND REPLACE(REPLACE(UPPER(v.registracija), '-', ''), ' ', '') = $1
+     LIMIT 1`,
+    [registracija.replace(/[\s-]/g, "").toUpperCase(), osimVozila ?? 0],
+  );
+  if (v) throw `Vozilo ${registracija.trim().toUpperCase()} je već u knjizi (vlasnik ${v.ime}). Potražite ga u pretrazi.`;
+}
+
 export async function urediVozilo(
   id: number,
   p: { registracija: string; model: string; godiste: number | null; sasija: string; km: number | null },
 ) {
   const d = await db();
+  await provjeriRegistraciju(p.registracija, id);
   await d.execute(
     "UPDATE vozilo SET registracija = $1, model = $2, godiste = $3, sasija = $4, km = COALESCE($5, km) WHERE id = $6",
     [p.registracija.trim().toUpperCase(), p.model.trim(), p.godiste, p.sasija.trim().toUpperCase(), p.km, id],
@@ -501,6 +515,7 @@ export async function dodajVozilo(
   p: { registracija: string; model: string; godiste: number | null; sasija: string },
 ) {
   const d = await db();
+  await provjeriRegistraciju(p.registracija);
   await d.execute(
     "INSERT INTO vozilo (klijent_id, registracija, model, godiste, sasija) VALUES ($1, $2, $3, $4, $5)",
     [klijentId, p.registracija.trim().toUpperCase(), p.model.trim(), p.godiste, p.sasija.trim().toUpperCase()],

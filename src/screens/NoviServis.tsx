@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useToast } from "../app/Toast";
 import { BiracVozila } from "../components/BiracVozila";
@@ -31,6 +31,16 @@ const NACINI: [NacinPlacanja, string][] = [
 let brojac = 0;
 const noviUid = () => `u${++brojac}`;
 
+/** Razlika od zadnje kilometraže preko koje tražimo potvrdu (vjerovatno cifra viška). */
+const SUMNJIV_SKOK_KM = 100_000;
+
+/** Fokus i oznaka polja stavke (npr. cijena nove ručne stavke ili polje sa greškom). */
+function fokusirajPolje(id: string) {
+  const el = document.getElementById(id) as HTMLInputElement | null;
+  el?.focus();
+  el?.select();
+}
+
 export function NoviServis() {
   const navigate = useNavigate();
   const toast = useToast();
@@ -47,6 +57,9 @@ export function NoviServis() {
   const [sifOtvoren, setSifOtvoren] = useState(false);
 
   const [km, setKm] = useState("");
+  /** Kilometraža koju je korisnik potvrdio iako izgleda pogrešno. */
+  const [kmPotvrdjen, setKmPotvrdjen] = useState<string | null>(null);
+  const [fokusCijene, setFokusCijene] = useState<string | null>(null);
   const [nacin, setNacin] = useState<NacinPlacanja>("gotovina");
   const [placenoSada, setPlacenoSada] = useState("");
   const [podsjetnikIskljucen, setPodsjetnikIskljucen] = useState<Set<string>>(new Set());
@@ -82,12 +95,19 @@ export function NoviServis() {
   function dodajSlobodnu() {
     const t = sifQ.trim();
     if (!t) return;
+    const uid = noviUid();
     setStavke((st) => [
       ...st,
-      { uid: noviUid(), stavka_id: null, opis: t.charAt(0).toUpperCase() + t.slice(1), vrsta: "rad", jm: "usl.", kol: "1", cijena: "0,00" },
+      { uid, stavka_id: null, opis: t.charAt(0).toUpperCase() + t.slice(1), vrsta: "rad", jm: "usl.", kol: "1", cijena: "" },
     ]);
     setSifQ("");
+    setFokusCijene(uid);
   }
+
+  // Nova ručna stavka nema cijenu — odmah stani u polje za cijenu.
+  useEffect(() => {
+    if (fokusCijene) fokusirajPolje(`cijena-${fokusCijene}`);
+  }, [fokusCijene]);
 
   const izmijeni = (uid: string, p: Partial<StavkaUnos>) =>
     setStavke((st) => st.map((i) => (i.uid === uid ? { ...i, ...p } : i)));
@@ -113,6 +133,19 @@ export function NoviServis() {
   const ostatak = nacin === "kasnije" ? ukupno : nacin === "djelimicno" ? Math.max(0, ukupno - placeno) : 0;
   const ostajeDug = !!vozilo && ostatak > 0.005;
 
+  // ── Kilometraža: manja od zadnje ili ogroman skok = vjerovatno greška u kucanju ──
+  const kmUnos = parseBroj(km);
+  const zadnjiKm = vozilo?.km ?? 0;
+  const kmSumnja =
+    kmUnos > 0 && zadnjiKm > 0
+      ? kmUnos < zadnjiKm
+        ? `Kilometraža ${fmtKm(kmUnos)} je manja od zadnje upisane (${fmtKm(zadnjiKm)} km).`
+        : kmUnos - zadnjiKm > SUMNJIV_SKOK_KM
+          ? `Kilometraža ${fmtKm(kmUnos)} je za ${fmtKm(kmUnos - zadnjiKm)} km veća od zadnje upisane (${fmtKm(zadnjiKm)} km).`
+          : null
+      : null;
+  const kmTrebaPotvrdu = !!kmSumnja && kmPotvrdjen !== km;
+
   // ── Podsjetnici iz stavki koje imaju interval ──
   const kmSada = parseBroj(km) || vozilo?.km || 0;
   const podsjetnici = useMemo(() => {
@@ -133,6 +166,20 @@ export function NoviServis() {
   async function sacuvaj() {
     if (!vozilo) return toast("Prvo odaberite vozilo.");
     if (stavke.length === 0) return toast("Dodajte barem jednu stavku.");
+    for (const i of stavke) {
+      if (!(parseBroj(i.kol) > 0)) {
+        fokusirajPolje(`kol-${i.uid}`);
+        return toast(`Količina za „${i.opis}“ mora biti veća od nule.`);
+      }
+      if (!(parseBroj(i.cijena) > 0)) {
+        fokusirajPolje(`cijena-${i.uid}`);
+        return toast(`Upišite cijenu za „${i.opis}“ ili uklonite stavku.`);
+      }
+    }
+    if (kmTrebaPotvrdu) {
+      fokusirajPolje("km-polje");
+      return toast("Provjerite kilometražu, pa kliknite „Tačno je“.");
+    }
     const radovi = stavke.filter((i) => i.vrsta === "rad").map((i) => i.opis);
     const dijelovi = stavke.filter((i) => i.vrsta === "dio").map((i) => i.opis);
     setSnima(true);
@@ -279,6 +326,7 @@ export function NoviServis() {
                     style={{ padding: "0 44px 0 8px" }}
                     value={i.kol}
                     onChange={(e) => izmijeni(i.uid, { kol: e.target.value })}
+                    id={`kol-${i.uid}`}
                     aria-label="Količina"
                   />
                   <span className={s.stavkaSufiks}>{i.jm}</span>
@@ -289,6 +337,7 @@ export function NoviServis() {
                     style={{ padding: "0 38px 0 8px" }}
                     value={i.cijena}
                     onChange={(e) => izmijeni(i.uid, { cijena: e.target.value })}
+                    id={`cijena-${i.uid}`}
                     aria-label="Cijena"
                   />
                   <span className={s.stavkaSufiks}>KM</span>
@@ -315,6 +364,7 @@ export function NoviServis() {
             <span className="saSufiksom">
               <input
                 className={`polje ${s.kmPolje}`}
+                id="km-polje"
                 value={km}
                 onChange={(e) => setKm(e.target.value)}
                 placeholder="Kilometraža"
@@ -335,6 +385,15 @@ export function NoviServis() {
             ))}
           </div>
         </div>
+        {kmTrebaPotvrdu && (
+          <div className={s.dug}>
+            <Ikona ime="alert" velicina={18} style={{ color: "var(--crveno)", flexShrink: 0 }} />
+            <span style={{ flex: 1 }}>{kmSumnja} Provjerite da nema greške u kucanju.</span>
+            <button className="dugme-sekundarno" style={{ height: 36, fontSize: 14 }} onClick={() => setKmPotvrdjen(km)}>
+              Tačno je
+            </button>
+          </div>
+        )}
         {nacin === "djelimicno" && (
           <div className={s.djelimicno}>
             <span className={s.djelimicnoPitanje}>Koliko je platio sada?</span>

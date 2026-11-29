@@ -487,6 +487,106 @@ await korak("Vozilo i Klijent prikazuju zakazani termin", async () => {
   await ocekuj(dugme("Zakaži termin"), "dugme Zakaži termin");
 });
 
+// ── Rubni slučajevi (greške u kucanju) ──
+const sql = (query, values = []) => pozoviMost("plugin:sql|select", { db: "sqlite:knjiga.db", query, values });
+const brojServisa = async () => (await sql("SELECT COUNT(*) AS n FROM servis"))[0].n;
+const fmtKmTest = (n) => n.toLocaleString("de-DE");
+
+await korak("Novi servis: količina -2 i stavka bez cijene se ne mogu sačuvati", async () => {
+  const prije = await brojServisa();
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await dugme("+ Filter ulja").click();
+  await glavni().getByLabel("Količina").first().fill("-2");
+  await dugme("Sačuvaj servis").click();
+  await toast("Količina za „Filter ulja“ mora biti veća od nule");
+  await glavni().getByLabel("Količina").first().fill("1");
+  const sif = page.getByPlaceholder("Nešto drugo? Kucajte naziv ili šifru");
+  await sif.fill("provjera svjetala");
+  await sif.press("Enter");
+  const fokus = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  if (fokus !== "Cijena") throw new Error("poslije ručne stavke fokus nije na cijeni nego: " + fokus);
+  await dugme("Sačuvaj servis").click();
+  await toast("Upišite cijenu za „Provjera svjetala“");
+  if ((await brojServisa()) !== prije) throw new Error("servis je upisan uprkos grešci");
+  await page.keyboard.type("10");
+  await ocekuj(page.getByText("28,00"), "ukupno 28,00 (18 + 10)");
+});
+
+await korak("Novi servis: km manja od zadnje i skok > 100.000 traže potvrdu „Tačno je“", async () => {
+  const prije = await brojServisa();
+  const [{ km: zadnji }] = await sql("SELECT km FROM vozilo WHERE registracija = 'A12-K-778'");
+  const kmPolje = page.getByPlaceholder("Kilometraža");
+  await kmPolje.fill("1.000");
+  await ocekuj(tekst(`je manja od zadnje upisane (${fmtKmTest(zadnji)} km)`), "upozorenje km manja");
+  await snimi("16-km-upozorenje");
+  await dugme("Sačuvaj servis").click();
+  await toast("Provjerite kilometražu");
+  if ((await brojServisa()) !== prije) throw new Error("servis je upisan bez potvrde km");
+  const fokus = await page.evaluate(() => document.activeElement?.id);
+  if (fokus !== "km-polje") throw new Error("Sačuvaj nije doveo do polja za km: " + fokus);
+  await dugme("Tačno je").click();
+  if (await dugme("Tačno je").count()) throw new Error("upozorenje ostalo poslije potvrde");
+  await kmPolje.fill(String(zadnji * 10)); // cifra viška
+  await ocekuj(tekst("km veća od zadnje upisane"), "upozorenje skok");
+  await ocekuj(dugme("Tačno je"), "ponovo traži potvrdu");
+  await kmPolje.fill(String(zadnji + 1500));
+  if (await dugme("Tačno je").count()) throw new Error("upozorenje za normalnu km");
+  await dugme("Napravi i fakturu").click();
+  await dugme("Sačuvaj servis").click();
+  await toast("Servis je upisan");
+  const [{ km }] = await sql("SELECT km FROM vozilo WHERE registracija = 'A12-K-778'");
+  if (km !== zadnji + 1500) throw new Error("km vozila: " + km);
+});
+
+await korak("Ista registracija: novi klijent i Dodaj vozilo se odbiju", async () => {
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("Novi Duplikat");
+  await glavni().getByRole("button", { name: /Novi klijent/ }).click();
+  await page.getByPlaceholder("06x xxx xxx").fill("061 111 222");
+  await page.getByPlaceholder("A12-B-345").fill("a12 b 345");
+  await page.getByPlaceholder("npr. VW Golf 6 1.9 TDI").fill("Golf duplikat");
+  await dugme("Dodaj i nastavi").click();
+  await ocekuj(tekst("je već u knjizi (vlasnik Emir Hodžić)"), "greška duplikat (novi klijent)");
+  if ((await sql("SELECT COUNT(*) AS n FROM klijent WHERE ime = 'Novi Duplikat'"))[0].n) throw new Error("klijent upisan bez vozila");
+  const [{ id }] = await sql("SELECT id FROM klijent WHERE ime = 'Nermina Avdić'");
+  await idi(`/klijent/${id}`);
+  await dugme("Dodaj vozilo").click();
+  await page.getByPlaceholder("A12-B-345").fill("A12-K-778");
+  await page.getByPlaceholder("npr. VW Golf 6 1.9 TDI").fill("Caddy duplikat");
+  await glavni().getByRole("button", { name: "Dodaj vozilo" }).last().click();
+  await ocekuj(tekst("Vozilo A12-K-778 je već u knjizi (vlasnik Emir Hodžić)"), "greška duplikat (dodaj vozilo)");
+  const [{ n }] = await sql("SELECT COUNT(*) AS n FROM vozilo WHERE registracija = 'A12-K-778' AND obrisan_at IS NULL");
+  if (n !== 1) throw new Error(`A12-K-778 je na ${n} vozila`);
+});
+
+await korak("Uredi vozilo: vlastita tablica prolazi, tuđa se odbije", async () => {
+  const [{ id }] = await sql("SELECT id FROM vozilo WHERE registracija = 'A12-K-778'");
+  await idi(`/vozilo/${id}`);
+  await dugme("Uredi vozilo").click();
+  await dugme("Sačuvaj").first().click();
+  await toast("Podaci vozila su sačuvani");
+  await dugme("Uredi vozilo").click();
+  await glavni().getByLabel("Registracija").fill("A12-B-345");
+  await dugme("Sačuvaj").first().click();
+  await ocekuj(tekst("Vozilo A12-B-345 je već u knjizi"), "greška duplikat (uredi)");
+});
+
+await korak("Nepostojeći ekran vodi na Pregled; termin se ne pomjera u prošlost", async () => {
+  await idi("/nesto-sto-ne-postoji");
+  await ocekuj(page.getByRole("heading", { name: "Pregled" }), "Pregled umjesto prazne stranice");
+  await idi("/termini");
+  const red = glavni().locator("div", { hasText: "Veliki servis" }).filter({ has: page.getByRole("button", { name: "Pomjeri" }) }).last();
+  await red.getByRole("button", { name: "Pomjeri" }).click();
+  const juce = new Date(); juce.setDate(juce.getDate() - 1);
+  await glavni().locator('input[type="date"]').last().fill(juce.toISOString().slice(0, 10));
+  await glavni().getByRole("button", { name: "Sačuvaj", exact: true }).click();
+  await toast("Taj datum je prošao");
+  const [{ n }] = await sql("SELECT COUNT(*) AS n FROM termin WHERE opis LIKE 'Veliki servis%' AND datum < date('now','localtime')");
+  if (n) throw new Error("termin je pomjeren u prošlost");
+});
+
 await korak("Nema grešaka u konzoli browsera", async () => {
   if (greske.length) throw new Error(greske.slice(0, 3).join(" | "));
 });

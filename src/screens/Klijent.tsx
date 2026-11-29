@@ -217,7 +217,12 @@ function DodajVozilo({ k, onZatvori }: { k: KlijentDetalj; onZatvori: () => void
       return;
     }
     const god = parseInt(f.godiste, 10);
-    await dodajVozilo(k.id, { ...f, godiste: Number.isFinite(god) ? god : null });
+    try {
+      await dodajVozilo(k.id, { ...f, godiste: Number.isFinite(god) ? god : null });
+    } catch (e) {
+      setGreska(String(e));
+      return;
+    }
     osvjezi();
     onZatvori();
     toast(`${f.registracija.trim().toUpperCase()} je dodano kod ${k.ime}.`);

@@ -1,4 +1,4 @@
-import { HashRouter, Route, Routes } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Shell } from "./app/Shell";
 import { Faktura } from "./screens/Faktura";
 import { Klijent } from "./screens/Klijent";
@@ -28,6 +28,7 @@ export default function App() {
           <Route path="stavke" element={<Stavke />} />
           <Route path="obavijesti" element={<Obavijesti />} />
           <Route path="postavke" element={<Postavke />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
     </HashRouter>
