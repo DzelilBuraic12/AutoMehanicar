@@ -28,6 +28,8 @@ tauri-plugin-store = "2"
 tauri-plugin-dialog = "2"
 argon2 = "0.6.0"
 printers = "2.3.0"
+# Excel za knjigovođu (izvoz.rs)
+rust_xlsxwriter = "0.104"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

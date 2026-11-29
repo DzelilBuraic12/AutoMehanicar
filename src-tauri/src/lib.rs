@@ -201,6 +201,7 @@ ALTER TABLE podsjetnik ADD COLUMN obrisan_at TEXT;
 pub const POPUNI_VLASNIKA_SERVISA: &str =
     "UPDATE servis SET klijent_id = (SELECT klijent_id FROM vozilo WHERE vozilo.id = servis.vozilo_id) WHERE klijent_id IS NULL";
 
+pub mod izvoz;
 pub mod komande;
 pub mod sistem;
 pub mod stampa;
@@ -286,6 +287,8 @@ pub fn run() {
             sistem::napravi_kopiju,
             sistem::lista_kopija,
             sistem::vrati_kopiju,
+            izvoz::izvjestaj_godine,
+            izvoz::izvoz_excel,
             stampa::stampaj,
             stampa::sacuvaj_pdf
         ])

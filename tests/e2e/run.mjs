@@ -1,7 +1,7 @@
 // Automatski test cijele aplikacije: pravi React UI u Chromiumu (isti engine kao WebView2 na
 // Windowsu) + pravi Rust kod i SQLite preko „mosta“ (src-tauri/examples/most.rs).
 // Pokretanje:  npm run test:e2e      (snimci ekrana → tests/e2e/rezultati/)
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, rmSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,6 +59,7 @@ async function tauriPoziv(cmd, args) {
   if (cmd === "plugin:store|save") return null;
   if (cmd === "plugin:webview|set_webview_zoom") return void zoomPozivi.push(args.value);
   if (cmd === "plugin:dialog|open") return dijalog ?? join(IZLAZ, "kopije");
+  if (cmd === "plugin:dialog|save") return join(IZLAZ, "Knjigovođa test");
   // U aplikaciji Rust sam čita USB folder i postavke iz postavke.json.
   if (cmd === "napravi_kopiju" || cmd === "vrati_kopiju")
     return pozoviMost(cmd, { ...args, usb: store.get("folder_kopija_usb") ?? null, postavke: postavkeZaKopiju() });
@@ -1104,6 +1105,41 @@ await korak("Obavijesti: „Treba nazvati sada“ = broj na zvonu; Obriši sve�
   if ((await obrisanih()) !== prijeBrisanja) throw new Error("Vrati sve nije vratio sve");
   await ocekuj(glavni().getByText("Kasne sa servisom"), "grupa „Kasne“ vraćena");
   if ((await bedz()) !== prije) throw new Error("bedž nije kao prije");
+});
+
+await korak("Za knjigovođu: Excel (3 lista, sve fakture) i PDF/štampa (A4 strane)", async () => {
+  const g = new Date().getFullYear();
+  const [{ n: nF }] = await sql("SELECT COUNT(*) AS n FROM faktura WHERE godina = ?", [g]);
+  const [{ n: nU }] = await sql("SELECT COUNT(*) AS n FROM uplata u JOIN servis s ON s.id = u.servis_id AND s.obrisan_at IS NULL WHERE substr(u.datum, 1, 4) = ?", [String(g)]);
+  await idiSvjeze("/servisi?tab=mjeseci");
+  const blok = glavni().getByLabel("Za knjigovođu");
+  await ocekuj(blok.getByText(`Za knjigovođu — ${g}.`), "blok za knjigovođu");
+  await blok.getByRole("button", { name: "Excel" }).click();
+  await toast("Excel je sačuvan: Knjigovođa test.xlsx");
+  const xlsx = join(IZLAZ, "Knjigovođa test.xlsx");
+  const unzip = (f) => execFileSync("unzip", ["-p", xlsx, f]).toString();
+  const listovi = unzip("xl/workbook.xml").match(/<sheet name="[^"]+"/g).map((x) => x.slice(13, -1));
+  if (listovi.join("|") !== "Po mjesecima|Fakture|Uplate") throw new Error("listovi: " + listovi);
+  const redovaFaktura = (unzip("xl/worksheets/sheet2.xml").match(/<row /g) ?? []).length;
+  if (redovaFaktura !== 3 + nF + 1) throw new Error(`Excel ima ${redovaFaktura - 4} faktura, a baza ${nF}`);
+  if (!unzip("xl/sharedStrings.xml").includes("Emir Hodžić")) throw new Error("kupac nije u Excelu");
+
+  await blok.getByRole("button", { name: "PDF / štampa" }).click();
+  await ocekuj(page.getByRole("heading", { name: `${g}.` }), "ekran izvještaja");
+  const listova = 1 + Math.max(1, Math.ceil(nF / 40)) + Math.max(1, Math.ceil(nU / 40));
+  if ((await page.locator(".list-a4").count()) !== listova) throw new Error(`A4 listova ${await page.locator(".list-a4").count()}, očekivano ${listova}`);
+  await ocekuj(glavni().getByText(`strana ${listova} od ${listova}`), "broj strane na zadnjem listu");
+  await snimi("29-izvjestaj-za-knjigovodju");
+  // pravi PDF iz CSS-a za štampu: jedna strana po A4 listu
+  await page.emulateMedia({ media: "print" });
+  const pdf = await page.pdf({ path: join(IZLAZ, "29-izvjestaj.pdf"), preferCSSPageSize: true, printBackground: true });
+  await page.emulateMedia({ media: null });
+  const strana = (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+  if (strana !== listova) throw new Error(`PDF ima ${strana} strana, a izvještaj ${listova} listova`);
+  const prije = await page.evaluate(() => window.__stampano);
+  await dugme("Sačuvaj kao PDF").click();
+  await toast("odaberite „Sačuvaj kao PDF“");
+  if ((await page.evaluate(() => window.__stampano)) !== prije + 1) throw new Error("prozor za štampu nije otvoren");
 });
 
 // ── Historija (fakture i servisi kroz godine, prodana i obrisana vozila) ──

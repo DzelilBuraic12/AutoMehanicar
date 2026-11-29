@@ -168,3 +168,20 @@ h2 {
 /* Sadržaj koji se vidi samo pri štampi (npr. probna stranica) */
 .samo-stampa { display: none !important; }
 @media print { .samo-stampa { display: flex !important; } }
+
+/* ── Štampa izvještaja za knjigovođu: više A4 listova, jedan po strani (620px → 210mm) ── */
+@media print {
+  body:has(.izvjestaj-a4) aside,
+  body:has(.izvjestaj-a4) .ne-stampaj { display: none !important; }
+  body:has(.izvjestaj-a4) main { padding: 0 !important; overflow: visible !important; }
+  body:has(.izvjestaj-a4) #root div:has(> main) { height: auto !important; display: block !important; }
+  .izvjestaj-a4, .izvjestaj-a4 * { visibility: visible; }
+  .izvjestaj-a4 { zoom: 1.28; gap: 0 !important; }
+  .list-a4 {
+    box-shadow: none !important;
+    break-after: page;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .list-a4:last-child { break-after: auto; }
+}

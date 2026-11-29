@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useToast } from "../app/Toast";
+import { sacuvajExcel } from "../data/izvoz";
+import { usePostavke } from "../data/postavke";
 import { prometPoMjesecima, type MjesecPrometa } from "../data/upiti";
 import { useUpit } from "../data/useUpit";
 import { fmtKM } from "../lib/format";
@@ -21,6 +24,16 @@ export function PrometPoMjesecima() {
   const ovaGodina = danas.getFullYear();
   const godine = [...new Set([ovaGodina, ...svi.map((m) => Number(m.mjesec.slice(0, 4)))])].sort((a, b) => b - a);
   const [godina, setGodina] = useState(ovaGodina);
+  const toast = useToast();
+  const { firma } = usePostavke();
+  async function excel() {
+    try {
+      const putanja = await sacuvajExcel(godina, firma.naziv);
+      if (putanja) toast(`Excel je sačuvan: ${putanja.split(/[\\/]/).pop()}`);
+    } catch (e) {
+      toast(String(e));
+    }
+  }
 
   // Svih 12 mjeseci (za tekuću godinu do današnjeg mjeseca), i oni bez ijednog servisa.
   const zadnjiMjesec = godina === ovaGodina ? danas.getMonth() + 1 : 12;
@@ -71,6 +84,22 @@ export function PrometPoMjesecima() {
         <span style={{ fontSize: 15, color: "var(--prigusen)" }}>
           Prosjek po mjesecu: <b style={{ color: "var(--tekst)" }}>{fmtKM(prosjek)} KM</b>
         </span>
+      </div>
+
+      <div
+        aria-label="Za knjigovođu"
+        style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", border: "1px solid var(--ivica)", borderRadius: 10, background: "var(--kartica)" }}
+      >
+        <span style={{ flex: 1, fontSize: 15 }}>
+          <b>Za knjigovođu — {godina}.</b>{" "}
+          <span style={{ color: "var(--prigusen)" }}>promet po mjesecima, sve izdane fakture i uplate</span>
+        </span>
+        <button className="dugme-sekundarno" style={{ height: 38, fontSize: 14.5 }} onClick={excel}>
+          Excel
+        </button>
+        <button className="dugme-sekundarno" style={{ height: 38, fontSize: 14.5 }} onClick={() => navigate(`/izvjestaj/${godina}`)}>
+          PDF / štampa
+        </button>
       </div>
 
       <div className={s.tabela}>

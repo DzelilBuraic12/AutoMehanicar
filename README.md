@@ -80,6 +80,9 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
   podsjetnici“ (sa datumom), odakle se može vratiti. Novi servis za isti razlog pravi novi podsjetnik.
   „Obriši sve…“ (samo „Ne treba mu“ / svi koji kasne / sve) traži izbor i još jednu potvrdu; zadnje
   brisanje od danas se vraća dugmetom „Vrati sve“.
+- Za knjigovođu (Servisi i fakture → Po mjesecima, za izabranu godinu): **Excel** (listovi Po mjesecima,
+  Fakture, Uplate — sa formulama za ukupno) i **PDF/štampa** (A4: zbirovi i promet po mjesecima, sve izdane
+  fakture, uplate). Stornirane se ne računaju; kupac i vozilo kako piše na fakturi (`src-tauri/src/izvoz.rs`).
 - Broj na zvonu (Obavijesti u meniju) = „Treba nazvati sada“: kasne ili su na red u narednih N dana, a
   još nisu zvani. Stranica Obavijesti pokazuje i već zvane i one kojima rok tek dolazi.
 - Poziv „Dolazi“ važi dok termin ne prođe (bez termina 14 dana); otkazan termin vraća klijenta na zvanje.

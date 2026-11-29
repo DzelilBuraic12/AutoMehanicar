@@ -8,7 +8,7 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
-use servisna_knjiga_lib::{komande, sistem, SHEMA_V1, SHEMA_V2, SHEMA_V3, SHEMA_V4, SHEMA_V5, SHEMA_V6, SHEMA_V7};
+use servisna_knjiga_lib::{izvoz, komande, sistem, SHEMA_V1, SHEMA_V2, SHEMA_V3, SHEMA_V4, SHEMA_V5, SHEMA_V6, SHEMA_V7};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteValueRef};
 use sqlx::{Column, Executor, Pool, Row, Sqlite, TypeInfo, ValueRef};
 
@@ -90,6 +90,8 @@ async fn izvrsi(pool: &Pool<Sqlite>, folder: &PathBuf, cmd: &str, a: &Value) -> 
         "otkazi_termin" => ok(komande::otkazi_termin_u(pool, arg(a, "terminId")?).await),
         "obrisi_vozilo" => ok(komande::obrisi_vozilo_u(pool, arg(a, "voziloId")?).await),
         "promijeni_vlasnika" => ok(komande::promijeni_vlasnika_u(pool, arg(a, "voziloId")?, arg(a, "klijentId")?).await),
+        "izvjestaj_godine" => ok(izvoz::izvjestaj_u(pool, arg(a, "godina")?).await),
+        "izvoz_excel" => ok(izvoz::izvoz_excel_u(pool, arg(a, "godina")?, &arg::<String>(a, "firma")?, &arg::<String>(a, "putanja")?).await),
         "sacuvaj_cijene" => ok(komande::sacuvaj_cijene_u(pool, arg(a, "cijene")?).await),
         "hash_lozinke" => ok(sistem::hash_lozinke(arg(a, "lozinka")?)),
         "provjeri_lozinku" => Ok(json!(sistem::provjeri_lozinku(arg(a, "lozinka")?, arg(a, "hash")?))),
