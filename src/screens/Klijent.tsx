@@ -182,10 +182,20 @@ function UrediKlijenta({ k, onZatvori }: { k: KlijentDetalj; onZatvori: () => vo
           </button>
         )}
       </div>
-      {pitaBrisanje && (
+      {pitaBrisanje && k.dug > 0.005 && (
         <div className={s.potvrda}>
           <span className={s.potvrdaTekst}>
-            Obrisati klijenta {k.ime} i sva njegova vozila? Servisi i fakture ostaju u historiji.
+            {k.ime} duguje {fmtKM(k.dug)} KM. Prije brisanja upišite uplatu (Servisi i fakture → Ko nije platio) ili
+            stornirajte fakturu.
+          </span>
+          <button className={`dugme-sekundarno ${s.dugmeNe}`} onClick={() => setPitaBrisanje(false)}>U redu</button>
+        </div>
+      )}
+      {pitaBrisanje && k.dug <= 0.005 && (
+        <div className={s.potvrda}>
+          <span className={s.potvrdaTekst}>
+            Obrisati klijenta {k.ime} i sva njegova vozila? Servisi i fakture ostaju u historiji, a zakazani termini
+            se otkazuju.
           </span>
           <button className={`dugme-primarno ${s.dugmeObrisi}`} onClick={obrisi}>Da, obriši</button>
           <button className={`dugme-sekundarno ${s.dugmeNe}`} onClick={() => setPitaBrisanje(false)}>Ne</button>

@@ -155,6 +155,24 @@ CREATE INDEX termin_datum ON termin(datum);
 CREATE INDEX termin_vozilo ON termin(vozilo_id);
 "#;
 
+/// Izdana faktura pamti kupca, vozilo i podatke firme u trenutku izdavanja (kasnija izmjena
+/// klijenta ili Postavki je ne mijenja). Postojeće fakture dobiju današnje podatke.
+/// Podsjetnik pamti servis iz kojeg je nastao (storno/brisanje servisa ga poništava).
+pub const SHEMA_V5: &str = r#"
+ALTER TABLE faktura ADD COLUMN kupac_ime TEXT;
+ALTER TABLE faktura ADD COLUMN kupac_adresa TEXT;
+ALTER TABLE faktura ADD COLUMN registracija TEXT;
+ALTER TABLE faktura ADD COLUMN model TEXT;
+ALTER TABLE faktura ADD COLUMN firma TEXT;
+ALTER TABLE podsjetnik ADD COLUMN iz_servisa_id INTEGER REFERENCES servis(id);
+
+UPDATE faktura SET
+    kupac_ime    = (SELECT k.ime FROM servis s JOIN vozilo v ON v.id = s.vozilo_id JOIN klijent k ON k.id = v.klijent_id WHERE s.id = faktura.servis_id),
+    kupac_adresa = (SELECT k.adresa FROM servis s JOIN vozilo v ON v.id = s.vozilo_id JOIN klijent k ON k.id = v.klijent_id WHERE s.id = faktura.servis_id),
+    registracija = (SELECT v.registracija FROM servis s JOIN vozilo v ON v.id = s.vozilo_id WHERE s.id = faktura.servis_id),
+    model        = (SELECT v.model FROM servis s JOIN vozilo v ON v.id = s.vozilo_id WHERE s.id = faktura.servis_id);
+"#;
+
 pub mod komande;
 pub mod sistem;
 pub mod stampa;
@@ -186,6 +204,12 @@ pub fn run() {
             sql: SHEMA_V4,
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 5,
+            description: "faktura_pamti_podatke_podsjetnik_iz_servisa",
+            sql: SHEMA_V5,
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()
@@ -207,6 +231,9 @@ pub fn run() {
             komande::upisi_uplate,
             komande::sacuvaj_cijene,
             komande::zakazi_termin,
+            komande::otkazi_termin,
+            komande::obrisi_vozilo,
+            komande::promijeni_vlasnika,
             sistem::hash_lozinke,
             sistem::provjeri_lozinku,
             sistem::lista_stampaca,
@@ -257,5 +284,33 @@ mod testovi {
         sqlx::raw_sql(super::SHEMA_V3).execute(&pool2).await.unwrap();
         let n2: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stavka").fetch_one(&pool2).await.unwrap();
         assert_eq!(n2, 1);
+    }
+
+    #[tokio::test]
+    async fn migracija_v5_nad_postojecim_podacima() {
+        let pool = baza().await;
+        sqlx::raw_sql(super::SHEMA_V3).execute(&pool).await.unwrap();
+        sqlx::raw_sql(super::SHEMA_V4).execute(&pool).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO klijent (id, ime, telefon, adresa) VALUES (1, 'Emir Hodžić', '061', 'Viteška 14');
+             INSERT INTO vozilo (id, klijent_id, registracija, model) VALUES (1, 1, 'A12-B-345', 'VW Golf');
+             INSERT INTO servis (id, vozilo_id, datum, opis, nacin_placanja) VALUES (1, 1, '2026-11-01', 'Ulje', 'gotovina');
+             INSERT INTO faktura (id, broj, godina, servis_id, datum, status, nacin_placanja) VALUES (1, 1, 2026, 1, '2026-11-01', 'placena', 'gotovina');
+             UPDATE servis SET faktura_id = 1;
+             INSERT INTO podsjetnik (vozilo_id, razlog, rok_datum) VALUES (1, 'Ulje + filteri', '2027-11-01');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(super::SHEMA_V5).execute(&pool).await.unwrap();
+        let f: (String, String, String, String, Option<String>) =
+            sqlx::query_as("SELECT kupac_ime, kupac_adresa, registracija, model, firma FROM faktura WHERE id = 1")
+                .fetch_one(&pool).await.unwrap();
+        assert_eq!(
+            f,
+            ("Emir Hodžić".into(), "Viteška 14".into(), "A12-B-345".into(), "VW Golf".into(), None)
+        );
+        let iz: Option<i64> = sqlx::query_scalar("SELECT iz_servisa_id FROM podsjetnik").fetch_one(&pool).await.unwrap();
+        assert_eq!(iz, None);
     }
 }

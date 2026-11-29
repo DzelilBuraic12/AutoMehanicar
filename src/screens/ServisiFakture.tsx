@@ -175,6 +175,8 @@ function KoNijePlatio({ dugovi }: { dugovi: ServisURedu[] }) {
   const toast = useToast();
   const [otvorenaUplata, setOtvorenaUplata] = useState<number | null>(null);
   const [iznos, setIznos] = useState("");
+  /** Datum uplate (u formi „Uplata…“); zadano danas, može i ranije (npr. platio jučer). */
+  const [datumUplate, setDatumUplate] = useState(isoDatum());
 
   // Grupisano po klijentu; najveći dug prvi.
   const poKlijentu = [...new Set(dugovi.map((d) => d.klijent_id))]
@@ -184,11 +186,13 @@ function KoNijePlatio({ dugovi }: { dugovi: ServisURedu[] }) {
     })
     .sort((a, b) => b.ukupno - a.ukupno);
 
-  async function plati(redovi: ServisURedu[], iznosUplate: number | null, poruka: string) {
+  async function plati(redovi: ServisURedu[], iznosUplate: number | null, poruka: string, datum = isoDatum()) {
+    if (datum > isoDatum()) return toast("Datum uplate ne može biti u budućnosti.");
     try {
-      await upisiUplate(redovi.map((r) => ({ servis_id: r.id, iznos: iznosUplate })), isoDatum());
+      await upisiUplate(redovi.map((r) => ({ servis_id: r.id, iznos: iznosUplate })), datum);
       setOtvorenaUplata(null);
       setIznos("");
+      setDatumUplate(isoDatum());
       osvjezi();
       toast(poruka);
     } catch (e) {
@@ -199,8 +203,8 @@ function KoNijePlatio({ dugovi }: { dugovi: ServisURedu[] }) {
   function upisiDjelimicnu(r: ServisURedu) {
     const x = parseBroj(iznos);
     if (x <= 0) return toast("Upišite iznos uplate.");
-    if (x >= r.ostatak - 0.005) return plati([r], null, `${r.ime} je platio sve za ovaj servis.`);
-    plati([r], x, `${r.ime} je platio ${fmtKM(x)} KM. Ostaje ${fmtKM(r.ostatak - x)} KM.`);
+    if (x >= r.ostatak - 0.005) return plati([r], null, `${r.ime} je platio sve za ovaj servis.`, datumUplate);
+    plati([r], x, `${r.ime} je platio ${fmtKM(x)} KM. Ostaje ${fmtKM(r.ostatak - x)} KM.`, datumUplate);
   }
 
   if (poKlijentu.length === 0) {
@@ -283,13 +287,22 @@ function KoNijePlatio({ dugovi }: { dugovi: ServisURedu[] }) {
                       />
                       <span className="sufiks">KM</span>
                     </span>
+                    <input
+                      type="date"
+                      className="polje"
+                      style={{ width: 160, height: 40 }}
+                      value={datumUplate}
+                      max={isoDatum()}
+                      aria-label="Datum uplate"
+                      onChange={(e) => e.target.value && setDatumUplate(e.target.value)}
+                    />
                     <button className="dugme-primarno" style={{ height: 40, fontSize: 14.5, padding: "0 15px" }} onClick={() => upisiDjelimicnu(r)}>
                       Upiši uplatu
                     </button>
                     <button
                       className={s.dugmeZeleno}
                       style={{ fontSize: 14.5, padding: "0 14px" }}
-                      onClick={() => plati([r], null, `${r.ime}: upisano da je platio ${fmtKM(r.ostatak)} KM.`)}
+                      onClick={() => plati([r], null, `${r.ime}: upisano da je platio ${fmtKM(r.ostatak)} KM.`, datumUplate)}
                     >
                       Platio sve ({fmtKM(r.ostatak)} KM)
                     </button>

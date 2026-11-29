@@ -5,7 +5,7 @@ import { db } from "../data/db";
 import { trebaLozinka, ucitajPostavke, ZOOM } from "../data/postavke";
 import { ubaciPrimjerPodatke } from "../data/seed";
 import { napraviKopiju } from "../data/sistem";
-import { podsjetnici, termini } from "../data/upiti";
+import { podsjetnici, termini, zamrzniPodatkeNaFakturama } from "../data/upiti";
 import { isoDatum } from "../lib/format";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { Prijava } from "../screens/Prijava";
@@ -13,6 +13,7 @@ import { Sidebar } from "./Sidebar";
 import { ToastProvider } from "./Toast";
 
 let kopijaPriPokretanju = false;
+let firmaZamrznuta = false;
 
 export function Shell() {
   const [spremno, setSpremno] = useState(!import.meta.env.DEV);
@@ -40,6 +41,14 @@ export function Shell() {
       .catch((e) => console.error("Kopija pri pokretanju:", e));
   }, [spremno]);
 
+  // Stare fakture (izdane prije nego što je faktura pamtila podatke firme) dobiju sadašnje
+  // podatke — jednom; poslije toga izmjena u Postavkama ne mijenja izdane fakture.
+  useEffect(() => {
+    if (!spremno || !p || firmaZamrznuta) return;
+    firmaZamrznuta = true;
+    zamrzniPodatkeNaFakturama(p.firma).catch((e) => console.error("Podaci na fakturama:", e));
+  }, [spremno, p]);
+
   useEffect(() => {
     if (p && zakljucano === null) setZakljucano(trebaLozinka(p));
   }, [p, zakljucano]);
@@ -57,7 +66,8 @@ export function Shell() {
   const terminaDanas = sviTermini.filter((t) => t.status === "zakazan" && t.datum === danasIso).length;
 
   if (!p || zakljucano === null) return null;
-  if (zakljucano && p.lozinka_hash) return <Prijava hash={p.lozinka_hash} onUlaz={() => setZakljucano(false)} />;
+  if (zakljucano && p.lozinka_hash)
+    return <Prijava hash={p.lozinka_hash} kodHash={p.kod_oporavka_hash} onUlaz={() => setZakljucano(false)} />;
 
   return (
     <ToastProvider>

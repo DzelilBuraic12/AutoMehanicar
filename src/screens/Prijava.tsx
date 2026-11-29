@@ -1,13 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { Ikona } from "../components/Ikona";
-import { sacuvajPostavke } from "../data/postavke";
+import { ciframaKoda, sacuvajPostavke } from "../data/postavke";
 import { provjeriLozinku } from "../data/sistem";
 
 // Ekran 0 — lozinka pri pokretanju. Nakon 5 pogrešnih pokušaja pauza 30 s.
 const MAKS_POKUSAJA = 5;
 const PAUZA_S = 30;
 
-export function Prijava({ hash, onUlaz }: { hash: string; onUlaz: () => void }) {
+export function Prijava({ hash, kodHash, onUlaz }: { hash: string; kodHash: string | null; onUlaz: () => void }) {
+  const [zaboravio, setZaboravio] = useState(false);
+  const [kod, setKod] = useState("");
+  const [greskaKoda, setGreskaKoda] = useState("");
+
+  async function ukloniLozinku() {
+    if (cekaj > 0 || !kodHash) return;
+    if (!(await provjeriLozinku(ciframaKoda(kod), kodHash))) {
+      setKod("");
+      const n = pokusaji + 1;
+      if (n >= MAKS_POKUSAJA) {
+        setPokusaji(0);
+        setCekaj(PAUZA_S);
+      } else setPokusaji(n);
+      return setGreskaKoda("Kod nije tačan.");
+    }
+    await sacuvajPostavke({ lozinka_hash: null, kod_oporavka_hash: null, zapamcen_racunar: false });
+    onUlaz();
+  }
   const [lozinka, setLozinka] = useState("");
   const [greska, setGreska] = useState("");
   const [zapamti, setZapamti] = useState(false);
@@ -121,6 +139,38 @@ export function Prijava({ hash, onUlaz }: { hash: string; onUlaz: () => void }) 
         <button className="dugme-primarno" style={{ height: 50, fontSize: 16.5 }} onClick={udji} disabled={cekaj > 0}>
           Uđi
         </button>
+        {!zaboravio ? (
+          <button
+            onClick={() => setZaboravio(true)}
+            style={{ alignSelf: "center", border: "none", background: "transparent", color: "var(--bakar)", fontSize: 14.5, cursor: "pointer", textDecoration: "underline" }}
+          >
+            Zaboravili ste lozinku?
+          </button>
+        ) : kodHash ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 6, borderTop: "1px solid var(--razdjelnik)" }}>
+            <span style={{ fontSize: 14, color: "var(--prigusen)" }}>
+              Upišite kod za oporavak koji ste zapisali kad ste postavili lozinku. Lozinka se uklanja, a novu postavite u
+              Postavkama.
+            </span>
+            <input
+              className="polje"
+              value={kod}
+              disabled={cekaj > 0}
+              onChange={(e) => setKod(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && ukloniLozinku()}
+              placeholder="1234-5678"
+              aria-label="Kod za oporavak"
+            />
+            {greskaKoda && <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--crveno)" }}>{greskaKoda}</span>}
+            <button className="dugme-sekundarno" onClick={ukloniLozinku} disabled={cekaj > 0}>Ukloni lozinku</button>
+          </div>
+        ) : (
+          <span style={{ fontSize: 14, color: "var(--prigusen)", paddingTop: 6, borderTop: "1px solid var(--razdjelnik)" }}>
+            Za ovu lozinku nije napravljen kod za oporavak. Lozinku može ukloniti neko ko ima pristup ovom računaru:
+            zatvorite aplikaciju i obrišite fajl <b>postavke.json</b> u folderu <b>%APPDATA%\ba.arnel.servisna-knjiga</b>.
+            Servisi, klijenti i fakture ostaju; Postavke (podaci firme, štampač) treba ponovo upisati.
+          </span>
+        )}
       </div>
     </div>
   );

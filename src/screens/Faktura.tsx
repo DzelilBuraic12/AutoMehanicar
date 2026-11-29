@@ -5,7 +5,7 @@ import { FakturaA4 } from "../components/FakturaA4";
 import { Ikona } from "../components/Ikona";
 import { Tablica } from "../components/Tablica";
 import { oznaciPlacenu, stornirajFakturu } from "../data/komande";
-import { usePostavke } from "../data/postavke";
+import { usePostavke, type Firma } from "../data/postavke";
 import { sacuvajPdf, stampajStranicu } from "../data/sistem";
 import { fakturaDetalj, NACIN_NA_FAKTURI, STATUS_FAKTURE } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
@@ -18,7 +18,7 @@ export function Faktura() {
   const id = Number(useParams().id);
   const navigate = useNavigate();
   const toast = useToast();
-  const { firma, stampac } = usePostavke();
+  const { firma: firmaSada, stampac } = usePostavke();
   const nazad: Nazad = (useLocation().state as { nazad?: Nazad } | null)?.nazad ?? {
     labela: "Sve fakture",
     put: "/servisi?tab=sve",
@@ -30,6 +30,8 @@ export function Faktura() {
   if (f === undefined) return null;
   if (f === null) return <p>Faktura nije pronađena.</p>;
 
+  // Podaci firme kakvi su bili kad je faktura izdana (stare fakture: sadašnji iz Postavki).
+  const firma: Firma = f.firma ? { ...firmaSada, ...(JSON.parse(f.firma) as Partial<Firma>) } : firmaSada;
   const broj = fmtBrojFakture(f.broj, f.godina);
   const st = STATUS_FAKTURE[f.status];
   const mozePlatiti = f.status === "neplacena" || f.status === "djelimicno";
@@ -176,7 +178,8 @@ export function Faktura() {
                 }}
               >
                 <span style={{ fontSize: 14.5, color: "var(--tekst-2)", lineHeight: 1.45 }}>
-                  Faktura ostaje u knjizi, ali se više ne računa u promet. Ako treba, poslije napravite novu.
+                  Faktura ostaje u knjizi, ali se više ne računa u promet. Servis se poništava: podsjetnici i
+                  termin vraćaju se kao prije njega. Ako je samo faktura bila pogrešna, upišite servis ponovo.
                 </span>
                 <div style={{ display: "flex", gap: 8 }}>
                   <button

@@ -26,6 +26,8 @@ export type Postavke = {
   lozinka_hash: string | null;
   trazi_lozinku: boolean;
   zapamcen_racunar: boolean;
+  /** argon2 hash koda za oporavak (uklanja zaboravljenu lozinku); null = nema koda. */
+  kod_oporavka_hash: string | null;
   /** Folder za rezervne kopije; null = Dokumenti/Servisna knjiga/Kopije. */
   folder_kopija: string | null;
 };
@@ -49,6 +51,7 @@ export const ZADANE_POSTAVKE: Postavke = {
   lozinka_hash: null,
   trazi_lozinku: true,
   zapamcen_racunar: false,
+  kod_oporavka_hash: null,
   folder_kopija: null,
 };
 
@@ -77,6 +80,16 @@ export async function sacuvajPostavke(p: Partial<Postavke>) {
 export function usePostavke(): Postavke {
   return useUpit(ucitajPostavke).podaci ?? ZADANE_POSTAVKE;
 }
+
+/** Novi kod za oporavak: 8 slučajnih cifara, prikazuje se kao „1234-5678“. */
+export function noviKodOporavka(): string {
+  const b = crypto.getRandomValues(new Uint32Array(2));
+  const c = (String(b[0] % 10000).padStart(4, "0") + String(b[1] % 10000).padStart(4, "0"));
+  return `${c.slice(0, 4)}-${c.slice(4)}`;
+}
+
+/** Kod se poredi samo po ciframa („1234 5678“ = „1234-5678“). */
+export const ciframaKoda = (kod: string) => kod.replace(/\D/g, "");
 
 /** Da li pri pokretanju treba tražiti lozinku. */
 export const trebaLozinka = (p: Postavke) => p.trazi_lozinku && !!p.lozinka_hash && !p.zapamcen_racunar;

@@ -1,6 +1,7 @@
 .ekran { max-width: 900px; display: flex; flex-direction: column; gap: 32px; }
 
 .zaglavlje { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+.datumBlok { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .datumLabela { display: flex; align-items: center; gap: 10px; font-size: 14.5px; font-weight: 600; color: var(--prigusen); }
 .datumLabela input { width: 170px; cursor: pointer; }
 
@@ -155,6 +156,7 @@
 .stavkaOpis { display: flex; flex-direction: column; min-width: 0; }
 .stavkaNaziv { font-size: 15px; font-weight: 500; }
 .stavkaVrsta { font-size: 12.5px; color: var(--labela); }
+.stavkaDrugaCijena { color: var(--bakar); }
 .stavkaPolje {
   width: 100%;
   height: 38px;
@@ -225,10 +227,12 @@
 }
 
 /* ── Podsjetnici ── */
-.podsjetnici { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.podsjetniciNaslov { font-size: 14.5px; font-weight: 600; color: var(--tekst-2); margin-right: 4px; }
+.podsjetnici { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.podsjetniciNaslov { font-size: 15px; font-weight: 600; color: var(--tekst-2); }
+.podsjetnikRed { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .podsjetnik {
   height: 36px;
+  min-width: 220px;
   padding: 0 14px 0 11px;
   border: 1px solid var(--ivica-input);
   border-radius: 18px;
@@ -242,6 +246,39 @@
   cursor: pointer;
 }
 .podsjetnik.ukljucen { border-color: var(--bakar-ivica); background: var(--bakar-svijetli); color: var(--bakar-hover); }
+.podsjetnikIskljucen { font-size: 14px; color: var(--placeholder); }
+.podsjetnikRazlog { width: 220px; height: 36px; font-size: 14.5px; }
+.podsjetnikDatum { width: 160px; height: 36px; font-size: 14.5px; }
+.brziRokovi { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; color: var(--labela); }
+.brziRok {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--ivica-input);
+  border-radius: 15px;
+  background: var(--kartica);
+  color: var(--tekst-2);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.brziRok:hover { background: var(--red-hover); }
+.brziRok.aktivno { border-color: var(--bakar-ivica); background: var(--bakar-svijetli); color: var(--bakar-hover); font-weight: 600; }
+.podsjetnikKm { font-size: 14px; color: var(--prigusen); }
+.dodajPodsjetnik {
+  height: 36px;
+  padding: 0 12px 0 8px;
+  border: 1px dashed var(--ivica-isprekidana);
+  border-radius: 18px;
+  background: transparent;
+  color: var(--bakar);
+  font-size: 14.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.dodajPodsjetnik:hover { background: var(--bakar-bg); }
+.dodajPodsjetnikPod { font-weight: 400; color: var(--labela); }
 
 /* ── Donja traka ── */
 .traka {
@@ -291,4 +328,9 @@
   color: #fff;
 }
 .kvadrat.ukljucen { border-color: var(--bakar); background: var(--bakar); }
+.kvacica:disabled { cursor: default; }
+.kvacica:disabled .kvadrat { opacity: 0.75; }
+.kvacicaTekst { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; }
+.kvacicaPod { font-size: 12.5px; font-weight: 400; color: var(--labela); }
+.datumNapomena { font-size: 13.5px; color: var(--labela); }
 .sacuvaj { height: 48px; padding: 0 26px; font-size: 16px; }

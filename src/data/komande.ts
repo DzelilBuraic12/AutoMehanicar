@@ -24,6 +24,10 @@ export type NoviServis = {
   podsjetnici: { razlog: string; rok_datum: string | null; rok_km: number | null }[];
   razlozi: string[];
   napravi_fakturu: boolean;
+  /** Današnji datum: faktura se izdaje danas; servis ne smije biti u budućnosti. */
+  danas: string;
+  /** Podaci firme (JSON) koji se pamte na fakturi. */
+  firma: string | null;
 };
 
 export const sacuvajServis = (s: NoviServis) =>
@@ -59,3 +63,13 @@ export type NoviTermin = {
 
 /** Zakaži termin; ako je iz poziva (podsjetnik_id), poziv se upiše kao „Dolazi“. */
 export const zakaziTermin = (t: NoviTermin) => invoke<number>("zakazi_termin", { t });
+
+/** Otkaži termin; termin iz poziva („Dolazi“) vraća klijenta na listu za zvanje. */
+export const otkaziTermin = (terminId: number) => invoke<void>("otkazi_termin", { terminId });
+
+/** Obriši vozilo (ne može dok ima neplaćenih servisa); zakazani termini se otkazuju. */
+export const obrisiVozilo = (voziloId: number) => invoke<void>("obrisi_vozilo", { voziloId });
+
+/** Prodaja vozila: servisna knjiga ide novom vlasniku (ne može dok sadašnji duguje). */
+export const promijeniVlasnika = (voziloId: number, klijentId: number) =>
+  invoke<void>("promijeni_vlasnika", { voziloId, klijentId });

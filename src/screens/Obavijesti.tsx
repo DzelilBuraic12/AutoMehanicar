@@ -1,11 +1,12 @@
 import { useNavigate } from "react-router-dom";
 import { Tablica } from "../components/Tablica";
 import { usePostavke } from "../data/postavke";
-import { labelaPoziva, podsjetnici, type Poziv } from "../data/upiti";
-import { useUpit } from "../data/useUpit";
+import { useToast } from "../app/Toast";
+import { labelaPoziva, podsjetnici, upisiPoziv, type Poziv } from "../data/upiti";
+import { osvjezi, useUpit } from "../data/useUpit";
 import s from "./Lista.module.css";
 
-const KOLONE = "170px minmax(0,1fr) minmax(0,1fr) 130px 150px";
+const KOLONE = "170px minmax(0,1fr) minmax(0,1fr) 130px 170px";
 
 /** „05.11.2026 · kasni 20 dana“ → ["05.11.2026", "kasni 20 dana"] */
 function podijeliRok(opis: string): [string, string] {
@@ -63,7 +64,21 @@ export function Obavijesti() {
 }
 
 function Red({ p, onKlik }: { p: Poziv; onKlik: () => void }) {
+  const toast = useToast();
   const [rok, pod] = podijeliRok(p.opisRoka);
+  // Upisan rezultat poziva (npr. „Ne treba mu“ greškom) može se poništiti i kasnije.
+  const mozeVratiti = !!p.rezultat && p.rezultat !== "uradjeno";
+
+  async function vratiNaZvanje(e: React.MouseEvent) {
+    e.stopPropagation();
+    try {
+      await upisiPoziv(p.id, null);
+    } catch (err) {
+      return toast(String(err));
+    }
+    osvjezi();
+    toast(`${p.ime} je vraćen na listu za zvanje.`);
+  }
   const [stanje, boja] = p.rezultat
     ? [labelaPoziva(p.rezultat, p.datumPoziva, p.terminDatum), "var(--zeleno)"]
     : p.grupa === "kasnije"
@@ -71,7 +86,14 @@ function Red({ p, onKlik }: { p: Poziv; onKlik: () => void }) {
       : ["Treba nazvati", "var(--bakar-hover)"];
 
   return (
-    <button className={s.tr} style={{ gridTemplateColumns: KOLONE, minHeight: 58, padding: "9px 20px" }} onClick={onKlik}>
+    <div
+      role="button"
+      tabIndex={0}
+      className={s.tr}
+      style={{ gridTemplateColumns: KOLONE, minHeight: 58, padding: "9px 20px" }}
+      onClick={onKlik}
+      onKeyDown={(e) => e.key === "Enter" && onKlik()}
+    >
       <span className={s.kolona}>
         <span className={s.jako}>{rok}</span>
         <span style={{ fontSize: 13.5, color: p.grupa === "kasni" ? "var(--crveno)" : "var(--labela)" }}>{pod}</span>
@@ -85,7 +107,17 @@ function Red({ p, onKlik }: { p: Poziv; onKlik: () => void }) {
         <span className={s.vlasnik}>{p.telefon}</span>
       </span>
       <span><Tablica reg={p.registracija} velicina="mala" /></span>
-      <span style={{ textAlign: "right", fontSize: 14.5, fontWeight: 600, color: boja }}>{stanje}</span>
-    </button>
+      <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
+        <span style={{ textAlign: "right", fontSize: 14.5, fontWeight: 600, color: boja }}>{stanje}</span>
+        {mozeVratiti && (
+          <button
+            onClick={vratiNaZvanje}
+            style={{ border: "none", background: "transparent", padding: 0, fontSize: 13, color: "var(--bakar)", cursor: "pointer", textDecoration: "underline" }}
+          >
+            Vrati na zvanje
+          </button>
+        )}
+      </span>
+    </div>
   );
 }

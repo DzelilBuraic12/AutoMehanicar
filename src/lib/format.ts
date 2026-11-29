@@ -56,6 +56,12 @@ export function isoDatum(dt: Date = new Date()): string {
 }
 
 /** "2026-11-26" + 12 mjeseci → "2027-11-26" */
+export function dodajDane(iso: string, dana: number): string {
+  const d = new Date(iso + "T00:00:00");
+  d.setDate(d.getDate() + dana);
+  return isoDatum(d);
+}
+
 export function dodajMjesece(iso: string, mjeseci: number): string {
   const d = new Date(iso + "T00:00:00");
   d.setMonth(d.getMonth() + mjeseci);

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { dodajKlijenta } from "../data/komande";
+import { klijentSaTelefonom } from "../data/upiti";
 
 // Forma „Novi klijent i vozilo“ — README ekran 2 (Novi servis) i 5 (Klijenti).
 // U Novom servisu je vozilo obavezno; u Klijentima je opcionalno.
@@ -41,10 +42,14 @@ export function FormaKlijent({ voziloObavezno, pocetno = {}, onSacuvano, onOdust
   });
   const [greska, setGreska] = useState("");
   const [snima, setSnima] = useState(false);
+  /** Postojeći klijent sa istim telefonom (upozorenje na duplikat). */
+  const [isti, setIsti] = useState<{ ime: string; telefon: string } | null>(null);
+  /** Telefon za koji je korisnik potvrdio „Ipak dodaj novog klijenta“. */
+  const [potvrdjenTelefon, setPotvrdjenTelefon] = useState<string | null>(null);
 
   const postavi = (p: Polje) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [p]: e.target.value });
 
-  async function sacuvaj() {
+  async function sacuvaj(potvrdjen = potvrdjenTelefon) {
     const saVozilom = voziloObavezno || !!v.registracija.trim();
     const potrebno: [Polje, string][] = [["ime", "ime"], ["telefon", "telefon"]];
     if (saVozilom) potrebno.push(["registracija", "registraciju"], ["model", "marku i model"]);
@@ -55,6 +60,14 @@ export function FormaKlijent({ voziloObavezno, pocetno = {}, onSacuvano, onOdust
     }
     setSnima(true);
     try {
+      if (potvrdjen !== v.telefon.trim()) {
+        const k = await klijentSaTelefonom(v.telefon);
+        if (k) {
+          setIsti({ ime: k.ime, telefon: v.telefon.trim() });
+          setGreska("");
+          return;
+        }
+      }
       const god = parseInt(v.godiste, 10);
       const r = await dodajKlijenta({
         ime: v.ime,
@@ -94,8 +107,25 @@ export function FormaKlijent({ voziloObavezno, pocetno = {}, onSacuvano, onOdust
         {RED_B.map(polje)}
       </div>
       {greska && <span className="greska-tekst">{greska}</span>}
+      {isti && isti.telefon === v.telefon.trim() && potvrdjenTelefon !== isti.telefon && (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "10px 14px", borderRadius: 8, background: "var(--bakar-bg)", border: "1px solid var(--bakar-ivica)" }}>
+          <span style={{ flex: 1, minWidth: 260, fontSize: 14.5, color: "var(--tekst-2)" }}>
+            Telefon {isti.telefon} već ima <b>{isti.ime}</b>. Ako je to isti klijent, potražite ga u pretrazi i dodajte
+            vozilo kod njega.
+          </span>
+          <button
+            className="dugme-sekundarno"
+            onClick={() => {
+              setPotvrdjenTelefon(isti.telefon);
+              sacuvaj(isti.telefon);
+            }}
+          >
+            Ipak dodaj novog klijenta
+          </button>
+        </div>
+      )}
       <div style={{ display: "flex", gap: 8 }}>
-        <button className="dugme-primarno" onClick={sacuvaj} disabled={snima}>Dodaj i nastavi</button>
+        <button className="dugme-primarno" onClick={() => sacuvaj()} disabled={snima}>Dodaj i nastavi</button>
         <button className="dugme-sekundarno" onClick={onOdustani}>Odustani</button>
       </div>
     </div>

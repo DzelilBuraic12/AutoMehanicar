@@ -6,7 +6,9 @@ import { KnjigaUpisa } from "../components/KnjigaUpisa";
 import { PoljaForme, type PoljeDef } from "../components/PoljaForme";
 import { Tablica } from "../components/Tablica";
 import { ZakazaniTermini } from "../components/ZakazaniTermini";
-import { obrisiVozilo, urediVozilo, voziloDetalj, type VoziloDetalj } from "../data/upiti";
+import { obrisiVozilo, promijeniVlasnika } from "../data/komande";
+import { listaKlijenata, urediVozilo, voziloDetalj, type VoziloDetalj } from "../data/upiti";
+import { normalizuj, samoCifre } from "../lib/search";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtDatum, fmtKm, mnozina, parseBroj } from "../lib/format";
 import s from "./Detalj.module.css";
@@ -159,8 +161,15 @@ function UrediVozilo({ v, onZatvori }: { v: VoziloDetalj; onZatvori: () => void 
     }
   }
 
+  const [mijenjaVlasnika, setMijenjaVlasnika] = useState(false);
+
   async function obrisi() {
-    await obrisiVozilo(v.id);
+    try {
+      await obrisiVozilo(v.id);
+    } catch (e) {
+      setPitaBrisanje(false);
+      return setGreska(String(e));
+    }
     osvjezi();
     navigate(`/klijent/${v.klijent_id}`);
     toast(`${v.registracija} je obrisano. Servisi ostaju u historiji.`);
@@ -180,6 +189,11 @@ function UrediVozilo({ v, onZatvori }: { v: VoziloDetalj; onZatvori: () => void 
         <button className="dugme-primarno" onClick={sacuvaj}>Sačuvaj</button>
         <button className="dugme-sekundarno" onClick={onZatvori}>Odustani</button>
         <div className={s.razmak} />
+        {!mijenjaVlasnika && (
+          <button className="dugme-sekundarno" onClick={() => setMijenjaVlasnika(true)}>
+            Promijeni vlasnika…
+          </button>
+        )}
         {!pitaBrisanje && (
           <button className={s.linkObrisi} onClick={() => setPitaBrisanje(true)}>
             <Ikona ime="trash" velicina={16} />
@@ -187,15 +201,95 @@ function UrediVozilo({ v, onZatvori }: { v: VoziloDetalj; onZatvori: () => void 
           </button>
         )}
       </div>
+      {mijenjaVlasnika && <NoviVlasnik v={v} onZatvori={() => setMijenjaVlasnika(false)} />}
       {pitaBrisanje && (
         <div className={s.potvrda}>
           <span className={s.potvrdaTekst}>
-            Obrisati vozilo {v.registracija} iz knjige? Servisi koje je imalo ostaju u historiji.
+            Obrisati vozilo {v.registracija} iz knjige? Servisi koje je imalo ostaju u historiji, a zakazani
+            termini ovog vozila se otkazuju.
           </span>
           <button className={`dugme-primarno ${s.dugmeObrisi}`} onClick={obrisi}>Da, obriši</button>
           <button className={`dugme-sekundarno ${s.dugmeNe}`} onClick={() => setPitaBrisanje(false)}>Ne</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Prodaja vozila: izbor novog vlasnika među klijentima. Servisna knjiga ide sa vozilom. */
+function NoviVlasnik({ v, onZatvori }: { v: VoziloDetalj; onZatvori: () => void }) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { podaci: klijenti = [] } = useUpit(listaKlijenata);
+  const [q, setQ] = useState("");
+  const [izabran, setIzabran] = useState<{ id: number; ime: string } | null>(null);
+  const [greska, setGreska] = useState("");
+
+  const qn = normalizuj(q.trim());
+  const qc = samoCifre(q);
+  const pronadjeni = qn
+    ? klijenti
+        .filter((k) => k.id !== v.klijent_id)
+        .filter((k) => normalizuj(k.ime).includes(qn) || (qc.length >= 3 && samoCifre(k.telefon).includes(qc)))
+        .slice(0, 6)
+    : [];
+
+  async function prebaci() {
+    if (!izabran) return;
+    try {
+      await promijeniVlasnika(v.id, izabran.id);
+    } catch (e) {
+      setIzabran(null);
+      return setGreska(String(e));
+    }
+    osvjezi();
+    onZatvori();
+    toast(`${v.registracija} je sada kod ${izabran.ime}. Servisna knjiga je prešla sa vozilom.`);
+    navigate(`/vozilo/${v.id}`);
+  }
+
+  return (
+    <div className={s.potvrda} style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
+      <span className={s.potvrdaTekst}>
+        Novi vlasnik vozila {v.registracija} (sada: {v.ime}). Ako novog vlasnika još nema u knjizi, prvo ga dodajte u
+        Klijenti → Novi klijent.
+      </span>
+      {izabran ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span className={s.potvrdaTekst}>
+            Prebaciti {v.registracija} na <b>{izabran.ime}</b>? Servisna knjiga ide sa vozilom, a stare fakture ostaju
+            na ime {v.ime}.
+          </span>
+          <button className="dugme-primarno" onClick={prebaci}>Da, prebaci</button>
+          <button className="dugme-sekundarno" onClick={() => setIzabran(null)}>Ne</button>
+        </div>
+      ) : (
+        <>
+          <input
+            className="polje"
+            autoFocus
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Ime ili telefon novog vlasnika"
+            aria-label="Novi vlasnik"
+          />
+          {pronadjeni.map((k) => (
+            <button
+              key={k.id}
+              className="dugme-sekundarno"
+              style={{ justifyContent: "flex-start", textAlign: "left" }}
+              onClick={() => setIzabran({ id: k.id, ime: k.ime })}
+            >
+              {k.ime} · {k.telefon}
+            </button>
+          ))}
+          {qn && pronadjeni.length === 0 && <span className={s.potvrdaTekst}>Nema klijenta „{q.trim()}“.</span>}
+        </>
+      )}
+      {greska && <span className="greska-tekst">{greska}</span>}
+      <div>
+        <button className="dugme-sekundarno" onClick={onZatvori}>Odustani</button>
+      </div>
     </div>
   );
 }

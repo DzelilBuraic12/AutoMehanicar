@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useToast } from "../app/Toast";
 import { Ikona } from "../components/Ikona";
 import { Tabovi } from "../components/Tabovi";
 import { sacuvajCijene } from "../data/komande";
-import { dodajStavku, obrisiStavku, sifarnik, type StavkaSifarnika } from "../data/upiti";
+import { dodajStavku, obrisiStavku, sacuvajPodsjetnikStavke, sifarnik, type StavkaSifarnika } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtKm, mnozina, parseBroj, zaPolje } from "../lib/format";
 import { normalizuj } from "../lib/search";
@@ -11,6 +11,8 @@ import s from "./Lista.module.css";
 
 type Tab = "sve" | "rad" | "dio";
 const KOLONE = "60px minmax(0,1fr) 130px 56px 120px 180px 130px";
+
+const imaPodsjetnik = (x: StavkaSifarnika) => !!x.razlog && !!(x.interval_mj || x.interval_km);
 
 function opisPodsjetnika(x: StavkaSifarnika): string {
   const km = x.interval_km ? `${fmtKm(x.interval_km)} km` : "";
@@ -30,7 +32,8 @@ export function Stavke() {
   /** Nesačuvane cijene: stavka_id → upisani tekst. Ne koriste se dok se ne sačuvaju. */
   const [nacrt, setNacrt] = useState<Record<number, string>>({});
   const [pitaBrisanje, setPitaBrisanje] = useState<number | null>(null);
-  const [nova, setNova] = useState<{ naziv: string; jm: string; cijena: string; vrsta: "rad" | "dio" } | null>(null);
+  const [nova, setNova] = useState<{ naziv: string; jm: string; cijena: string; vrsta: "rad" | "dio"; mj: string; km: string } | null>(null);
+  const [uredjujePodsjetnik, setUredjujePodsjetnik] = useState<number | null>(null);
 
   const brojIzmjena = Object.keys(nacrt).length;
   const qn = normalizuj(q.trim());
@@ -53,7 +56,15 @@ export function Stavke() {
   async function sacuvajNovu() {
     if (!nova) return;
     if (!nova.naziv.trim()) return toast("Upišite naziv stavke.");
-    await dodajStavku({ naziv: nova.naziv, vrsta: nova.vrsta, jm: nova.jm, cijena: parseBroj(nova.cijena) });
+    const mj = Math.round(parseBroj(nova.mj));
+    const km = Math.round(parseBroj(nova.km));
+    await dodajStavku({
+      naziv: nova.naziv,
+      vrsta: nova.vrsta,
+      jm: nova.jm,
+      cijena: parseBroj(nova.cijena),
+      podsjetnik: mj > 0 || km > 0 ? { razlog: nova.naziv, interval_mj: mj > 0 ? mj : null, interval_km: km > 0 ? km : null } : null,
+    });
     osvjezi();
     toast(`Stavka „${nova.naziv.trim()}“ je dodana. Možete je odmah birati u Novom servisu.`);
     setNova(null);
@@ -83,7 +94,7 @@ export function Stavke() {
           </div>
           <button
             className={`dugme-primarno ${s.dugmeNovi}`}
-            onClick={() => setNova(nova ? null : { naziv: "", jm: "usl.", cijena: "", vrsta: "rad" })}
+            onClick={() => setNova(nova ? null : { naziv: "", jm: "usl.", cijena: "", vrsta: "rad", mj: "", km: "" })}
           >
             <Ikona ime="plus" velicina={18} />
             Nova stavka
@@ -95,7 +106,7 @@ export function Stavke() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "minmax(0,1fr) 130px 130px 150px auto",
+            gridTemplateColumns: "minmax(0,1fr) 100px 110px 130px 120px 120px auto",
             gap: 14,
             alignItems: "end",
             padding: "16px 18px",
@@ -139,6 +150,14 @@ export function Stavke() {
               ))}
             </div>
           </div>
+          <label className="labelaPolja">
+            <span>Podsjeti za (mj.)</span>
+            <input className="polje" value={nova.mj} placeholder="npr. 12" onChange={(e) => setNova({ ...nova, mj: e.target.value })} />
+          </label>
+          <label className="labelaPolja">
+            <span>ili za (km)</span>
+            <input className="polje" value={nova.km} placeholder="npr. 10.000" onChange={(e) => setNova({ ...nova, km: e.target.value })} />
+          </label>
           <div style={{ display: "flex", gap: 8 }}>
             <button className="dugme-primarno" style={{ padding: "0 16px" }} onClick={sacuvajNovu}>Sačuvaj</button>
             <button className="dugme-sekundarno" style={{ padding: "0 14px" }} onClick={() => setNova(null)}>Odustani</button>
@@ -206,76 +225,173 @@ export function Stavke() {
         {redovi.map((x) => {
           const izmijenjena = nacrt[x.id] !== undefined;
           return (
-            <div
-              key={x.id}
-              style={{
-                display: "grid",
-                gridTemplateColumns: KOLONE,
-                gap: 18,
-                alignItems: "center",
-                minHeight: 52,
-                padding: "6px 20px",
-                background: "var(--kartica)",
-                fontSize: 15,
-              }}
-            >
-              <span className="broj" style={{ color: "var(--labela)" }}>{x.sifra}</span>
-              <span className={s.jako}>{x.naziv}</span>
-              <span className={s.sporedno}>{x.vrsta === "dio" ? "Dio / materijal" : "Rad"}</span>
-              <span className={s.sporedno}>{x.jm}</span>
-              <input
-                aria-label={`Cijena za ${x.naziv}`}
-                value={nacrt[x.id] ?? zaPolje(x.cijena, 2)}
-                onChange={(e) => setNacrt({ ...nacrt, [x.id]: e.target.value })}
+            <Fragment key={x.id}>
+              <div
                 style={{
-                  width: "100%",
-                  height: 38,
-                  border: `1.5px solid ${izmijenjena ? "var(--bakar)" : "#DDD4C5"}`,
-                  borderRadius: 6,
-                  background: izmijenjena ? "var(--bakar-bg)" : "#fff",
-                  padding: "0 10px",
+                  display: "grid",
+                  gridTemplateColumns: KOLONE,
+                  gap: 18,
+                  alignItems: "center",
+                  minHeight: 52,
+                  padding: "6px 20px",
+                  background: "var(--kartica)",
                   fontSize: 15,
-                  textAlign: "right",
-                  color: "var(--tekst)",
                 }}
-              />
-              <span style={{ color: "var(--prigusen)", fontSize: 14 }}>{opisPodsjetnika(x)}</span>
-              <span style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
-                {pitaBrisanje === x.id ? (
-                  <>
-                    <button className="dugme-primarno" style={{ height: 34, padding: "0 11px", fontSize: 14, background: "var(--crveno)" }} onClick={() => obrisi(x)}>
-                      Obriši
+              >
+                <span className="broj" style={{ color: "var(--labela)" }}>{x.sifra}</span>
+                <span className={s.jako}>{x.naziv}</span>
+                <span className={s.sporedno}>{x.vrsta === "dio" ? "Dio / materijal" : "Rad"}</span>
+                <span className={s.sporedno}>{x.jm}</span>
+                <input
+                  aria-label={`Cijena za ${x.naziv}`}
+                  value={nacrt[x.id] ?? zaPolje(x.cijena, 2)}
+                  onChange={(e) => setNacrt({ ...nacrt, [x.id]: e.target.value })}
+                  style={{
+                    width: "100%",
+                    height: 38,
+                    border: `1.5px solid ${izmijenjena ? "var(--bakar)" : "#DDD4C5"}`,
+                    borderRadius: 6,
+                    background: izmijenjena ? "var(--bakar-bg)" : "#fff",
+                    padding: "0 10px",
+                    fontSize: 15,
+                    textAlign: "right",
+                    color: "var(--tekst)",
+                  }}
+                />
+                <button
+                  aria-label={`Podsjetnik za ${x.naziv}`}
+                  title="Promijeni podsjetnik"
+                  onClick={() => setUredjujePodsjetnik(uredjujePodsjetnik === x.id ? null : x.id)}
+                  style={{
+                    justifySelf: "start",
+                    border: "none",
+                    background: "transparent",
+                    padding: "6px 0",
+                    fontSize: 14,
+                    textAlign: "left",
+                    cursor: "pointer",
+                    color: imaPodsjetnik(x) ? "var(--prigusen)" : "var(--placeholder)",
+                    fontWeight: imaPodsjetnik(x) ? 400 : 500,
+                    textDecoration: imaPodsjetnik(x) ? "underline dotted" : "none",
+                    textUnderlineOffset: 4,
+                  }}
+                >
+                  {imaPodsjetnik(x) ? opisPodsjetnika(x) : "+ Dodaj podsjetnik"}
+                </button>
+                <span style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+                  {pitaBrisanje === x.id ? (
+                    <>
+                      <button className="dugme-primarno" style={{ height: 34, padding: "0 11px", fontSize: 14, background: "var(--crveno)" }} onClick={() => obrisi(x)}>
+                        Obriši
+                      </button>
+                      <button className="dugme-sekundarno" style={{ height: 34, padding: "0 11px", fontSize: 14 }} onClick={() => setPitaBrisanje(null)}>
+                        Ne
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      title="Obriši stavku"
+                      onClick={() => setPitaBrisanje(x.id)}
+                      style={{
+                        width: 34,
+                        height: 34,
+                        border: "none",
+                        borderRadius: 6,
+                        background: "transparent",
+                        color: "#8C8374",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Ikona ime="trash" velicina={16} />
                     </button>
-                    <button className="dugme-sekundarno" style={{ height: 34, padding: "0 11px", fontSize: 14 }} onClick={() => setPitaBrisanje(null)}>
-                      Ne
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    title="Obriši stavku"
-                    onClick={() => setPitaBrisanje(x.id)}
-                    style={{
-                      width: 34,
-                      height: 34,
-                      border: "none",
-                      borderRadius: 6,
-                      background: "transparent",
-                      color: "#8C8374",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Ikona ime="trash" velicina={16} />
-                  </button>
-                )}
-              </span>
-            </div>
+                  )}
+                </span>
+              </div>
+              {uredjujePodsjetnik === x.id && <UrediPodsjetnik x={x} onZatvori={() => setUredjujePodsjetnik(null)} />}
+            </Fragment>
           );
         })}
         {redovi.length === 0 && <div className={s.prazno}>{q ? `Nema stavke „${q}“.` : "Nema stavki."}</div>}
       </div>
+    </div>
+  );
+}
+
+/** Podsjetnik stavke: poslije servisa sa ovom stavkom knjiga ponudi podsjetnik za toliko mjeseci / km. */
+function UrediPodsjetnik({ x, onZatvori }: { x: StavkaSifarnika; onZatvori: () => void }) {
+  const toast = useToast();
+  const [razlog, setRazlog] = useState(x.razlog ?? x.kratko ?? x.naziv);
+  const [mj, setMj] = useState(x.interval_mj ? String(x.interval_mj) : "");
+  const [km, setKm] = useState(x.interval_km ? fmtKm(x.interval_km) : "");
+  const [greska, setGreska] = useState("");
+
+  async function sacuvaj() {
+    const m = Math.round(parseBroj(mj));
+    const k = Math.round(parseBroj(km));
+    if (!razlog.trim()) return setGreska("Upišite naziv podsjetnika.");
+    if (m <= 0 && k <= 0) return setGreska("Upišite za koliko mjeseci ili kilometara da vas podsjeti.");
+    try {
+      await sacuvajPodsjetnikStavke(x.id, { razlog, interval_mj: m > 0 ? m : null, interval_km: k > 0 ? k : null });
+    } catch (e) {
+      return setGreska(String(e));
+    }
+    osvjezi();
+    onZatvori();
+    toast(`Podsjetnik za „${x.naziv}“ je sačuvan.`);
+  }
+
+  async function ukloni() {
+    try {
+      await sacuvajPodsjetnikStavke(x.id, null);
+    } catch (e) {
+      return setGreska(String(e));
+    }
+    osvjezi();
+    onZatvori();
+    toast(`Podsjetnik za „${x.naziv}“ je uklonjen.`);
+  }
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+        padding: "14px 20px 16px",
+        background: "var(--red-hover)",
+        borderTop: "1px solid var(--razdjelnik)",
+      }}
+    >
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 150px 150px auto", gap: 14, alignItems: "end" }}>
+        <label className="labelaPolja">
+          <span>Naziv podsjetnika (vidi se u Obavijestima)</span>
+          <input className="polje" autoFocus value={razlog} onChange={(e) => setRazlog(e.target.value)} placeholder="npr. Ulje + filteri" />
+        </label>
+        <label className="labelaPolja">
+          <span>Za koliko mjeseci</span>
+          <input className="polje" value={mj} onChange={(e) => setMj(e.target.value)} placeholder="npr. 12" />
+        </label>
+        <label className="labelaPolja">
+          <span>ili kilometara</span>
+          <input className="polje" value={km} onChange={(e) => setKm(e.target.value)} placeholder="npr. 10.000" />
+        </label>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="dugme-primarno" style={{ padding: "0 16px" }} onClick={sacuvaj}>Sačuvaj podsjetnik</button>
+          {imaPodsjetnik(x) && (
+            <button className="dugme-sekundarno" style={{ padding: "0 14px", color: "var(--crveno)" }} onClick={ukloni}>
+              Ukloni
+            </button>
+          )}
+          <button className="dugme-sekundarno" style={{ padding: "0 14px" }} onClick={onZatvori}>Odustani</button>
+        </div>
+      </div>
+      {greska && <span className="greska-tekst">{greska}</span>}
+      <span style={{ fontSize: 13.5, color: "var(--labela)" }}>
+        Kad upišete servis sa ovom stavkom, knjiga ponudi podsjetnik. Tačan datum možete promijeniti u Novom servisu.
+      </span>
     </div>
   );
 }

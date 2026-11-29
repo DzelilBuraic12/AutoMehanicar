@@ -38,7 +38,7 @@ export async function statistikaPregleda(danas = new Date()): Promise<Statistika
   const mjesec = isoDatum(danas).slice(0, 7);
   const [m] = await d.select<{ n: number; promet: number | null }[]>(
     `${SERVIS_CTE}
-     SELECT COUNT(*) AS n,
+     SELECT SUM(CASE WHEN f_status = 'stornirana' THEN 0 ELSE 1 END) AS n,
             SUM(CASE WHEN f_status = 'stornirana' THEN 0 ELSE iznos END) AS promet
      FROM sv WHERE substr(datum, 1, 7) = $1`,
     [mjesec],
@@ -48,10 +48,11 @@ export async function statistikaPregleda(danas = new Date()): Promise<Statistika
      SELECT COUNT(DISTINCT v.klijent_id) AS klijenata, SUM(x.ostatak) AS ukupno
      FROM (SELECT vozilo_id, ${OSTATAK} AS ostatak FROM sv) x
      JOIN vozilo v ON v.id = x.vozilo_id
+     JOIN klijent k ON k.id = v.klijent_id AND k.obrisan_at IS NULL
      WHERE x.ostatak > 0.005`,
   );
   return {
-    servisaMjesec: m.n,
+    servisaMjesec: m.n ?? 0,
     prometMjesec: m.promet ?? 0,
     dugujuKlijenata: dug.klijenata,
     dugujuUkupno: dug.ukupno ?? 0,
@@ -138,12 +139,26 @@ type RedPodsjetnika = {
   termin_datum: string | null;
 };
 
+/** „Dolazi“ bez zakazanog termina važi ovoliko dana; ako ne dođe, opet ga treba nazvati. */
+export const DOLAZI_BEZ_TERMINA_DANA = 14;
+
 /** Da li poziv od ranije još važi (pa ga ne treba ponovo zvati)? */
-function pozivJosVazi(rezultat: RezultatPoziva, datumPoziva: string, danas: Date): boolean {
+function pozivJosVazi(
+  rezultat: RezultatPoziva,
+  datumPoziva: string,
+  danas: Date,
+  /** Najraniji zakazani termin iz ovog poziva (i propušten). */
+  terminDatum: string | null,
+): boolean {
   const proslo = danaIzmedju(new Date(datumPoziva + "T00:00:00"), danas);
   if (rezultat === "nije") return proslo < 1; // ne javlja se → probati opet sutra
   if (rezultat === "mjesec") return proslo < 30; // zvati opet za mjesec
-  return true; // dolazi / ne treba mu
+  if (rezultat === "dolazi") {
+    // Termin još nije prošao → čekamo ga. Propušten termin → zvati ponovo.
+    if (terminDatum) return terminDatum >= isoDatum(danas);
+    return proslo < DOLAZI_BEZ_TERMINA_DANA;
+  }
+  return true; // ne treba mu
 }
 
 /** Svi aktivni podsjetnici sa izračunatim rokom i grupom (za Pregled, Obavijesti i bedž). */
@@ -183,7 +198,7 @@ export async function podsjetnici(
     const nazvanDanas = uradjenDanas || (!!r.rezultat_poziva && r.datum_poziva === danasIso);
     const pozivVazi =
       !uradjenDanas && !!r.rezultat_poziva && !!r.datum_poziva && !nazvanDanas &&
-      pozivJosVazi(r.rezultat_poziva, r.datum_poziva, danas);
+      pozivJosVazi(r.rezultat_poziva, r.datum_poziva, danas, r.termin_datum);
     if (pozivVazi && !ukljuciPozvane) continue;
     // Urađen podsjetnik ostaje na listi samo danas (zatamnjen) — i to ako je bio za zvanje.
     const { datum } = procijeniRok(ulaz);
@@ -314,6 +329,10 @@ export type FakturaDetalj = {
   model: string;
   ime: string;
   adresa: string;
+  /** Datum servisa (može biti raniji od datuma izdavanja fakture). */
+  datum_servisa: string;
+  /** Podaci firme zapamćeni pri izdavanju (JSON); null = stara faktura, koriste se Postavke. */
+  firma: string | null;
   iznos: number;
   uplaceno: number;
   stavke: { opis: string; kolicina: number; jm: string; cijena: number }[];
@@ -323,7 +342,9 @@ export async function fakturaDetalj(id: number): Promise<FakturaDetalj | null> {
   const d = await db();
   const [f] = await d.select<Omit<FakturaDetalj, "stavke">[]>(
     `SELECT f.id, f.broj, f.godina, f.datum, f.status, f.nacin_placanja, f.servis_id,
-            s.km, v.id AS vozilo_id, v.registracija, v.model, k.ime, k.adresa,
+            s.km, s.datum AS datum_servisa, f.firma, v.id AS vozilo_id,
+            COALESCE(f.registracija, v.registracija) AS registracija, COALESCE(f.model, v.model) AS model,
+            COALESCE(f.kupac_ime, k.ime) AS ime, COALESCE(f.kupac_adresa, k.adresa) AS adresa,
             COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
             COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS uplaceno
      FROM faktura f
@@ -505,11 +526,6 @@ export async function urediVozilo(
   );
 }
 
-export async function obrisiVozilo(id: number) {
-  const d = await db();
-  await d.execute("UPDATE vozilo SET obrisan_at = datetime('now', 'localtime') WHERE id = $1", [id]);
-}
-
 export async function dodajVozilo(
   klijentId: number,
   p: { registracija: string; model: string; godiste: number | null; sasija: string },
@@ -592,15 +608,38 @@ export async function sviServisi(): Promise<ServisURedu[]> {
  * Nova stavka šifarnika. Šifra se dodjeljuje sama: rad 001–099, dijelovi 101 i dalje
  * (sljedeća iza najveće postojeće, i obrisane se broje da se šifra nikad ne ponovi).
  */
-export async function dodajStavku(p: { naziv: string; vrsta: "rad" | "dio"; jm: string; cijena: number }) {
+export type PodsjetnikStavke = { razlog: string; interval_mj: number | null; interval_km: number | null };
+
+export async function dodajStavku(p: {
+  naziv: string;
+  vrsta: "rad" | "dio";
+  jm: string;
+  cijena: number;
+  podsjetnik?: PodsjetnikStavke | null;
+}) {
   const d = await db();
   const [od, doo] = p.vrsta === "rad" ? [1, 100] : [101, 100000];
+  const ps = p.podsjetnik;
   await d.execute(
-    `INSERT INTO stavka (sifra, naziv, vrsta, jm, cijena)
-     SELECT printf('%03d', COALESCE(MAX(CAST(sifra AS INTEGER)), $5 - 1) + 1), $1, $2, $3, $4
+    `INSERT INTO stavka (sifra, naziv, vrsta, jm, cijena, razlog, interval_mj, interval_km)
+     SELECT printf('%03d', COALESCE(MAX(CAST(sifra AS INTEGER)), $5 - 1) + 1), $1, $2, $3, $4, $7, $8, $9
      FROM stavka WHERE CAST(sifra AS INTEGER) BETWEEN $5 AND $6`,
-    [p.naziv.trim(), p.vrsta, p.jm.trim() || (p.vrsta === "dio" ? "kom" : "usl."), p.cijena, od, doo - 1],
+    [
+      p.naziv.trim(), p.vrsta, p.jm.trim() || (p.vrsta === "dio" ? "kom" : "usl."), p.cijena, od, doo - 1,
+      ps ? ps.razlog.trim() || p.naziv.trim() : null, ps?.interval_mj ?? null, ps?.interval_km ?? null,
+    ],
   );
+}
+
+/**
+ * Podsjetnik za sljedeći put kod stavke (null = bez podsjetnika). Važi za nove servise;
+ * već upisani podsjetnici ostaju kakvi jesu.
+ */
+export async function sacuvajPodsjetnikStavke(id: number, p: PodsjetnikStavke | null) {
+  const d = await db();
+  await d.execute("UPDATE stavka SET razlog = $1, interval_mj = $2, interval_km = $3 WHERE id = $4", [
+    p ? p.razlog.trim() : null, p?.interval_mj ?? null, p?.interval_km ?? null, id,
+  ]);
 }
 
 export async function obrisiStavku(id: number) {
@@ -643,7 +682,7 @@ export async function prometPoMjesecima(): Promise<MjesecPrometa[]> {
       FROM servis_stavka GROUP BY servis_id
     )
     SELECT substr(sv.datum, 1, 7) AS mjesec,
-           COUNT(*) AS servisa,
+           SUM(CASE WHEN sv.f_status = 'stornirana' THEN 0 ELSE 1 END) AS servisa,
            COALESCE(SUM(CASE WHEN sv.f_status = 'stornirana' THEN 0 ELSE st.rad END), 0) AS rad,
            COALESCE(SUM(CASE WHEN sv.f_status = 'stornirana' THEN 0 ELSE st.dijelovi END), 0) AS dijelovi,
            COALESCE(SUM(CASE WHEN sv.f_status = 'stornirana' THEN 0 ELSE sv.iznos END), 0) AS promet,
@@ -704,7 +743,35 @@ export async function pomjeriTermin(id: number, datum: string, vrijeme: string |
   await d.execute("UPDATE termin SET datum = $1, vrijeme = $2 WHERE id = $3", [datum, vrijeme || null, id]);
 }
 
-export async function otkaziTermin(id: number) {
+/**
+ * Fakture bez zapamćenih podataka (izdane prije migracije v5, primjer-podaci, vraćena starija kopija)
+ * dobiju sadašnje podatke kupca, vozila i firme — poslije toga se više ne mijenjaju.
+ */
+export async function zamrzniPodatkeNaFakturama(firma: object) {
   const d = await db();
-  await d.execute("UPDATE termin SET status = 'otkazan' WHERE id = $1 AND status = 'zakazan'", [id]);
+  await d.execute(
+    `UPDATE faktura SET
+       kupac_ime    = COALESCE(kupac_ime, (SELECT k.ime FROM servis s JOIN vozilo v ON v.id = s.vozilo_id JOIN klijent k ON k.id = v.klijent_id WHERE s.id = faktura.servis_id)),
+       kupac_adresa = COALESCE(kupac_adresa, (SELECT k.adresa FROM servis s JOIN vozilo v ON v.id = s.vozilo_id JOIN klijent k ON k.id = v.klijent_id WHERE s.id = faktura.servis_id)),
+       registracija = COALESCE(registracija, (SELECT v.registracija FROM servis s JOIN vozilo v ON v.id = s.vozilo_id WHERE s.id = faktura.servis_id)),
+       model        = COALESCE(model, (SELECT v.model FROM servis s JOIN vozilo v ON v.id = s.vozilo_id WHERE s.id = faktura.servis_id)),
+       firma        = COALESCE(firma, $1)
+     WHERE kupac_ime IS NULL OR registracija IS NULL OR firma IS NULL`,
+    [JSON.stringify(firma)],
+  );
+}
+
+/** Klijent sa istim brojem telefona (poređenje samo po ciframa), za upozorenje na duplikat. */
+export async function klijentSaTelefonom(telefon: string): Promise<{ id: number; ime: string } | null> {
+  const cifre = telefon.replace(/\D/g, "");
+  if (cifre.length < 6) return null;
+  const d = await db();
+  const [k] = await d.select<{ id: number; ime: string }[]>(
+    `SELECT id, ime FROM klijent
+     WHERE obrisan_at IS NULL
+       AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(telefon, ' ', ''), '-', ''), '/', ''), '.', ''), '+', ''), '(', '') = $1
+     LIMIT 1`,
+    [cifre],
+  );
+  return k ?? null;
 }

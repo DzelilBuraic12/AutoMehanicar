@@ -73,6 +73,12 @@ export function FakturaA4({ f, firma }: { f: FakturaDetalj; firma: Firma }) {
         <div style={{ display: "grid", gridTemplateColumns: "auto auto", gap: "2px 16px", fontSize: 10.5 }}>
           <span style={{ color: SIVA }}>Datum izdavanja</span>
           <span style={{ textAlign: "right" }}>{fmtDatum(f.datum)}</span>
+          {f.datum_servisa !== f.datum && (
+            <>
+              <span style={{ color: SIVA }}>Datum usluge</span>
+              <span style={{ textAlign: "right" }}>{fmtDatum(f.datum_servisa)}</span>
+            </>
+          )}
           <span style={{ color: SIVA }}>Mjesto izdavanja</span>
           <span style={{ textAlign: "right" }}>{firma.mjesto}</span>
           <span style={{ color: SIVA }}>Način plaćanja</span>

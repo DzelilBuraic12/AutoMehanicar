@@ -64,6 +64,13 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
 ## Poslovna pravila (ukratko)
 
 - Nema PDV-a; iznos = zbir stavki. Formati: `1.234,56 KM`, `188.950 km`, `DD.MM.YYYY`.
-- Izdana faktura se ne briše, samo stornira. Brojevi redom, od 001 svake godine.
+- Izdana faktura se ne briše, samo stornira. Brojevi redom, od 001 svake godine; faktura se uvijek
+  izdaje danas (servis upisan naknadno dobije „Datum usluge“). Servis ne može biti u budućnosti.
+- Faktura pamti kupca, vozilo i podatke firme u trenutku izdavanja (migracija v5).
+- Storno poništava servis: ne računa se u promet, podsjetnici i termin se vraćaju kao prije njega.
+- Žiralno uvijek ide sa fakturom. „Djelimično“ sa punim iznosom = gotovina, bez uplate = plaća kasnije.
 - Dug = neplaćena/djelimična faktura ili servis bez fakture „plaća kasnije“/„djelimično“, minus uplate.
-- Brisanje klijenta/vozila/stavke je „soft delete“ — historija ostaje.
+- Brisanje klijenta/vozila/stavke je „soft delete“ — historija ostaje. Klijent/vozilo sa dugom se ne
+  briše; zakazani termini se otkazuju. Vozilo može promijeniti vlasnika (knjiga ide sa vozilom).
+- Poziv „Dolazi“ važi dok termin ne prođe (bez termina 14 dana); otkazan termin vraća klijenta na zvanje.
+- Lozinka: pri postavljanju se dobije kod za oporavak („Zaboravili ste lozinku?“ na prijavi).

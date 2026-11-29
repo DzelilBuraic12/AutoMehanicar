@@ -122,6 +122,12 @@ const idi = async (hash) => {
   await page.waitForLoadState("networkidle");
 };
 
+/** Lokalni ISO datum (kao isoDatum u aplikaciji), npr. za 3 mjeseca ili za 45 dana od danas. */
+const isoLokalno = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const zaMjeseci = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() + n); return isoLokalno(d); };
+const zaDana = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return isoLokalno(d); };
+const fmtDat = (iso) => iso.split("-").reverse().join(".");
+
 // ── 5. Scenarij ──
 await idi("/");
 
@@ -171,7 +177,8 @@ await korak("Novi servis: pilule, km, djelimično plaćanje, napomena o dugu", a
   // 25 + 4,5 × 14 + 2 × 18 = 124,00
   await ocekuj(tekst("od 124,00 KM"), "ukupno 124,00");
   await ocekuj(tekst("Emir Hodžić · 74,00 KM"), "dug 74,00");
-  await ocekuj(tekst("Ulje + filteri ·"), "podsjetnik za ulje");
+  const rokUlja = await glavni().getByLabel("Datum podsjetnika Ulje + filteri").inputValue();
+  if (rokUlja !== zaMjeseci(12)) throw new Error("podsjetnik za ulje: " + rokUlja);
   await snimi("03-novi-servis");
 });
 
@@ -585,6 +592,333 @@ await korak("Nepostojeći ekran vodi na Pregled; termin se ne pomjera u prošlos
   await toast("Taj datum je prošao");
   const [{ n }] = await sql("SELECT COUNT(*) AS n FROM termin WHERE opis LIKE 'Veliki servis%' AND datum < date('now','localtime')");
   if (n) throw new Error("termin je pomjeren u prošlost");
+});
+
+await korak("Cijena promijenjena u servisu ide na fakturu, cjenovnik ostaje isti", async () => {
+  const cjenovnik = async () =>
+    (await sql("SELECT cijena FROM stavka WHERE naziv = 'Zamjena motornog ulja i filtera'"))[0].cijena;
+  const prije = await cjenovnik(); // 27 (promijenjeno u koraku „Stavke“)
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await dugme("+ Zamjena ulja").click();
+  await dugme("+ Filter ulja").click();
+  const cijena = glavni().getByLabel("Cijena").first();
+  await cijena.fill("40,00");
+  await ocekuj(tekst(`samo za ovaj servis (cjenovnik ${prije.toFixed(2).replace(".", ",")})`), "napomena o cijeni");
+  await snimi("17-cijena-samo-za-servis");
+  await dugme("+ Zamjena ulja").click(); // drugi klik = količina 2, cijena ostaje 40
+  if ((await cijena.inputValue()) !== "40,00") throw new Error("drugi klik je vratio cijenu: " + (await cijena.inputValue()));
+  await glavni().getByLabel("Količina").first().fill("1");
+  await dugme("Sačuvaj servis").click();
+  await toast("je spremna za štampu");
+  // 40 + 18 = 58
+  await ocekuj(page.getByText("58,00 KM").first(), "ukupno 58,00 na fakturi");
+  const fakturaUrl = page.url();
+  await ocekuj(page.locator("tr, div").filter({ hasText: "Zamjena motornog ulja i filtera" }).getByText("40,00").first(), "40,00 u redu fakture");
+  if ((await cjenovnik()) !== prije) throw new Error(`cjenovnik se promijenio: ${prije} → ${await cjenovnik()}`);
+  await idi("/stavke");
+  const polje = page.getByLabel("Cijena za Zamjena motornog ulja i filtera");
+  if ((await polje.inputValue()) !== prije.toFixed(2).replace(".", ",")) throw new Error("Stavke: " + (await polje.inputValue()));
+  await idi("/novi-servis");
+  await dugme("+ Zamjena ulja").click();
+  const nova = await glavni().getByLabel("Cijena").first().inputValue();
+  if (nova !== prije.toFixed(2).replace(".", ",")) throw new Error("novi servis dobio cijenu " + nova);
+  if (await tekst("samo za ovaj servis (cjenovnik").count()) throw new Error("napomena bez promjene cijene");
+  // promjena cjenovnika ne dira izdanu fakturu
+  await idi("/stavke");
+  await polje.fill("33,00");
+  await dugme("Sačuvaj cijene").click();
+  await toast("Cijena je sačuvana");
+  await page.goto(fakturaUrl);
+  await ocekuj(page.getByText("58,00 KM").first(), "faktura i dalje 58,00");
+});
+
+await korak("Stavke: podsjetnik za uslugu (dodaj, provjera, nova stavka sa podsjetnikom)", async () => {
+  await idi("/stavke");
+  const dugmePodsj = page.getByLabel("Podsjetnik za Kompjuterska dijagnostika");
+  if ((await dugmePodsj.innerText()) !== "+ Dodaj podsjetnik") throw new Error("dijagnostika već ima podsjetnik");
+  await dugmePodsj.click();
+  await glavni().getByLabel("Naziv podsjetnika (vidi se u Obavijestima)").fill("Provjera grešaka");
+  await dugme("Sačuvaj podsjetnik").click();
+  await ocekuj(tekst("Upišite za koliko mjeseci ili kilometara"), "greška bez roka");
+  await glavni().getByLabel("Za koliko mjeseci").fill("6");
+  await dugme("Sačuvaj podsjetnik").click();
+  await toast("Podsjetnik za „Kompjuterska dijagnostika“ je sačuvan");
+  if ((await dugmePodsj.innerText()) !== "za 6 mjeseci") throw new Error("kolona podsjetnika: " + (await dugmePodsj.innerText()));
+  const [st] = await sql("SELECT razlog, interval_mj, interval_km FROM stavka WHERE naziv = 'Kompjuterska dijagnostika'");
+  if (st.razlog !== "Provjera grešaka" || st.interval_mj !== 6 || st.interval_km !== null) throw new Error(JSON.stringify(st));
+  // nova stavka odmah sa podsjetnikom
+  await dugme("Nova stavka").click();
+  await page.getByPlaceholder("npr. Zamjena svjećica").fill("Zamjena antifriza");
+  await page.getByPlaceholder("0,00").fill("40");
+  await glavni().getByLabel("Podsjeti za (mj.)").fill("24");
+  await glavni().getByRole("button", { name: "Sačuvaj", exact: true }).click();
+  await toast("Stavka „Zamjena antifriza“ je dodana");
+  if ((await page.getByLabel("Podsjetnik za Zamjena antifriza").innerText()) !== "za 2 godine") throw new Error("antifriz bez podsjetnika");
+  await snimi("18-stavke-podsjetnik");
+  // ukloni podsjetnik antifriza
+  await page.getByLabel("Podsjetnik za Zamjena antifriza").click();
+  await dugme("Ukloni").click();
+  await toast("je uklonjen");
+  if ((await page.getByLabel("Podsjetnik za Zamjena antifriza").innerText()) !== "+ Dodaj podsjetnik") throw new Error("podsjetnik nije uklonjen");
+});
+
+await korak("Novi servis: datum podsjetnika po izboru + vlastiti podsjetnik", async () => {
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await dugme("+ Dijagnostika").click();
+  const rokDijag = glavni().getByLabel("Datum podsjetnika Provjera grešaka");
+  if ((await rokDijag.inputValue()) !== zaMjeseci(6)) throw new Error("ponuđeni rok: " + (await rokDijag.inputValue()));
+  const redDijag = glavni().locator("div", { has: page.getByLabel("Datum podsjetnika Provjera grešaka") }).last();
+  await redDijag.getByRole("button", { name: "3 mj", exact: true }).click();
+  if ((await rokDijag.inputValue()) !== zaMjeseci(3)) throw new Error("brzi izbor 3 mj: " + (await rokDijag.inputValue()));
+  await rokDijag.fill(zaDana(45)); // bilo koji dan
+  // vlastiti podsjetnik
+  await dugme("Dodaj podsjetnik").click();
+  const razlog = glavni().getByLabel("Zbog čega je podsjetnik");
+  if ((await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) !== "Zbog čega je podsjetnik")
+    throw new Error("fokus nije na „Zbog čega?“");
+  await page.keyboard.type("Zamjena kočionih diskova");
+  await dugme("Napravi i fakturu").click();
+  await dugme("Sačuvaj servis").click();
+  await toast("Odaberite datum za podsjetnik „Zamjena kočionih diskova“");
+  const redVlastiti = glavni().locator("div", { has: page.getByLabel("Zbog čega je podsjetnik") }).last();
+  await redVlastiti.locator('input[type="date"]').fill(isoLokalno(new Date()));
+  await dugme("Sačuvaj servis").click();
+  await toast("mora biti poslije datuma servisa");
+  await redVlastiti.getByRole("button", { name: "1 mj", exact: true }).click();
+  // prazan dodatni red se ne snima; red sa tekstom bez datuma se ne smije izgubiti
+  await dugme("Dodaj podsjetnik").click();
+  await snimi("19-novi-servis-podsjetnici");
+  await dugme("Sačuvaj servis").click();
+  await toast("Servis je upisan");
+  const [{ id }] = await sql("SELECT id FROM vozilo WHERE registracija = 'A12-K-778'");
+  const p = await sql("SELECT razlog, rok_datum FROM podsjetnik WHERE vozilo_id = ? AND uradjen_servis_id IS NULL AND razlog IN ('Provjera grešaka', 'Zamjena kočionih diskova') ORDER BY razlog", [id]);
+  const ocekivano = [
+    { razlog: "Provjera grešaka", rok_datum: zaDana(45) },
+    { razlog: "Zamjena kočionih diskova", rok_datum: zaMjeseci(1) },
+  ];
+  if (JSON.stringify(p) !== JSON.stringify(ocekivano)) throw new Error("u bazi: " + JSON.stringify(p));
+  await ocekuj(page.getByRole("heading", { name: "VW Caddy 2.0 TDI" }), "stranica vozila");
+  await ocekuj(glavni().getByText("Zamjena kočionih diskova"), "vlastiti podsjetnik na vozilu");
+  await ocekuj(glavni().getByText(fmtDat(zaMjeseci(1))).first(), "datum vlastitog podsjetnika");
+});
+
+// ── QA nalazi (izvještaj 29.11.2026) ──
+const exec = (query, values = []) => pozoviMost("plugin:sql|execute", { db: "sqlite:knjiga.db", query, values });
+/** Kao idi, ali sa ponovnim učitavanjem (kad je baza mijenjana mimo aplikacije); prijava lozinkom iz koraka 17. */
+const idiSvjeze = async (hash) => {
+  await idi(hash);
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  const prijava = page.getByRole("heading", { name: "Dobro došli" });
+  await prijava.or(glavni()).first().waitFor();
+  if (await prijava.isVisible()) {
+    await page.getByLabel("Lozinka").fill("4321");
+    await dugme("Uđi").click();
+    await glavni().waitFor();
+  }
+};
+const redPoziva = (ime) =>
+  glavni().locator("div", { hasText: ime }).filter({ has: page.getByRole("button", { name: "Nazvao sam" }) }).last();
+
+await korak("QA #1/#15: „Dolazi“ ne gasi podsjetnik zauvijek; otkazan termin i Obavijesti vraćaju na zvanje", async () => {
+  await idiSvjeze("/");
+  await redPoziva("Haris Delić").getByRole("button", { name: "Nazvao sam" }).click();
+  await redPoziva("Haris Delić").getByRole("button", { name: "Dolazi", exact: true }).click();
+  await dugme("Bez datuma").click();
+  await ocekuj(tekst("Dolazi na servis"), "Haris: dolazi");
+  // 15 dana kasnije, a nije došao → opet za zvanje
+  await exec("UPDATE podsjetnik SET datum_poziva = ? WHERE rezultat_poziva = 'dolazi' AND id NOT IN (SELECT podsjetnik_id FROM termin WHERE podsjetnik_id IS NOT NULL)", [zaDana(-15)]);
+  await idiSvjeze("/");
+  await ocekuj(redPoziva("Haris Delić"), "Haris ponovo za zvanje poslije 14 dana");
+  // Jasmin ima termin iz poziva (korak 23) → otkaži ga → opet za zvanje
+  await idiSvjeze("/termini");
+  const t = glavni().locator("div", { hasText: "Jasmin Čolić" }).filter({ has: page.getByRole("button", { name: "Otkaži" }) }).last();
+  await t.getByRole("button", { name: "Otkaži" }).click();
+  await dugme("Da, otkaži").click();
+  await toast("je otkazan");
+  await idiSvjeze("/");
+  await ocekuj(redPoziva("Jasmin Čolić"), "Jasmin ponovo za zvanje poslije otkazanog termina");
+  // „Ne treba mu“ od juče → Obavijesti → Vrati na zvanje
+  await redPoziva("Haris Delić").getByRole("button", { name: "Nazvao sam" }).click();
+  await redPoziva("Haris Delić").getByRole("button", { name: "Ne treba mu" }).click();
+  await exec("UPDATE podsjetnik SET datum_poziva = ? WHERE rezultat_poziva = 'netreba'", [zaDana(-1)]);
+  await idiSvjeze("/obavijesti");
+  const red = glavni().locator('[role="button"]', { hasText: "Haris Delić" }).filter({ hasText: "Ne treba mu" });
+  await red.getByRole("button", { name: "Vrati na zvanje" }).click();
+  await toast("Haris Delić je vraćen na listu za zvanje");
+  const [{ n }] = await sql("SELECT COUNT(*) AS n FROM podsjetnik WHERE rezultat_poziva = 'netreba'");
+  if (n) throw new Error("rezultat poziva nije poništen");
+});
+
+await korak("QA #2: izdana faktura pamti kupca i firmu", async () => {
+  const [f] = await sql("SELECT f.id, k.id AS kid FROM faktura f JOIN servis s ON s.id = f.servis_id JOIN vozilo v ON v.id = s.vozilo_id JOIN klijent k ON k.id = v.klijent_id WHERE f.broj = 112 AND f.godina = 2026");
+  await exec("UPDATE klijent SET ime = 'Promijenjeno Ime', adresa = 'Nova adresa 1' WHERE id = ?", [f.kid]);
+  await idiSvjeze(`/faktura/${f.id}`);
+  const t = await glavni().innerText();
+  await exec("UPDATE klijent SET ime = 'Emir Hodžić', adresa = 'Viteška 14, 74250 Maglaj' WHERE id = ?", [f.kid]);
+  if (t.includes("Promijenjeno Ime") || !t.includes("Emir Hodžić")) throw new Error("faktura je preuzela novo ime klijenta");
+  // naziv firme je u koraku „Postavke“ promijenjen u „… Test“; faktura izdana prije toga ga ne smije imati
+  if (t.includes("Autoservis Arnel Test")) throw new Error("stara faktura prikazuje nove podatke firme");
+});
+
+await korak("QA #3: servis u budućnosti se odbija; naknadni servis → faktura sa današnjim datumom", async () => {
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await dugme("+ Dijagnostika").click();
+  await glavni().locator('input[type="date"]').first().fill(zaDana(1));
+  await dugme("Sačuvaj servis").click();
+  await toast("Datum servisa ne može biti u budućnosti");
+  await glavni().locator('input[type="date"]').first().fill(zaDana(-10));
+  await ocekuj(tekst("faktura dobija današnji datum"), "napomena o datumu fakture");
+  await dugme("Sačuvaj servis").click();
+  await toast("spremna za štampu");
+  await ocekuj(tekst("Datum usluge"), "red Datum usluge na fakturi");
+  await ocekuj(glavni().getByText(fmtDat(zaDana(-10))), "datum usluge");
+  const [f] = await sql("SELECT f.datum FROM faktura f ORDER BY f.id DESC LIMIT 1");
+  if (f.datum !== zaDana(0)) throw new Error("datum izdavanja: " + f.datum);
+});
+
+await korak("QA #4/#8/#6: žiralno traži fakturu; djelimično sa svim → gotovina; km se ne izmišlja", async () => {
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await dugme("+ Dijagnostika").click();
+  await dugme("Napravi i fakturu").click(); // isključi
+  await dugme("Žiralno").click();
+  const kv = dugme("Napravi i fakturu");
+  if ((await kv.getAttribute("aria-pressed")) !== "true" || !(await kv.isDisabled())) throw new Error("faktura nije obavezna za žiralno");
+  await ocekuj(tekst("obavezna za žiralno"), "objašnjenje");
+  await dugme("Djelimično").click();
+  if ((await kv.getAttribute("aria-pressed")) !== "false") throw new Error("kvačica nije vraćena na izbor korisnika");
+  await kv.click(); // uključi ponovo
+  await page.getByPlaceholder("0,00").fill("30");
+  await dugme("Sačuvaj servis").click();
+  await toast("spremna za štampu");
+  await ocekuj(page.getByRole("heading", { name: /^\d{3}\/2026$/ }), "otvorena faktura");
+  const tf = (await glavni().innerText()).replace(/\s+/g, " ");
+  if (!tf.includes("Način plaćanja Gotovina") || !tf.includes("Plaćena")) throw new Error("faktura nije plaćena gotovinom");
+  if (await glavni().getByText("Djelimično", { exact: true }).count()) throw new Error("na fakturi i dalje piše Djelimično");
+  const reg = await glavni().getByText(/^Reg\. A12-K-778/).first().innerText();
+  if (reg.includes("km")) throw new Error("km na fakturi bez očitanja: " + reg);
+  const [s] = await sql("SELECT km FROM servis ORDER BY id DESC LIMIT 1");
+  if (s.km !== null) throw new Error("servis km: " + s.km);
+});
+
+await korak("QA #7: storno poništava servis (podsjetnici kao prije)", async () => {
+  const [{ id: vid }] = await sql("SELECT id FROM vozilo WHERE registracija = 'A12-K-778'");
+  const prije = await sql("SELECT id FROM podsjetnik WHERE vozilo_id = ? AND uradjen_servis_id IS NULL ORDER BY id", [vid]);
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await dugme("+ Zamjena ulja").click();
+  await dugme("Sačuvaj servis").click();
+  await toast("spremna za štampu");
+  await dugme("Storniraj fakturu…").click();
+  await ocekuj(tekst("Servis se poništava"), "objašnjenje storna");
+  await dugme("Da, storniraj").click();
+  await toast("je stornirana");
+  const poslije = await sql("SELECT id FROM podsjetnik WHERE vozilo_id = ? AND uradjen_servis_id IS NULL ORDER BY id", [vid]);
+  if (JSON.stringify(poslije) !== JSON.stringify(prije)) throw new Error(`podsjetnici prije ${JSON.stringify(prije)}, poslije ${JSON.stringify(poslije)}`);
+});
+
+await korak("QA #9: „Servisa ovaj mjesec“ ne broji stornirane", async () => {
+  const [a] = await sql(`SELECT COUNT(*) AS n FROM servis s LEFT JOIN faktura f ON f.id = s.faktura_id
+     WHERE s.obrisan_at IS NULL AND COALESCE(f.status, '') <> 'stornirana' AND substr(s.datum, 1, 7) = strftime('%Y-%m', 'now', 'localtime')`);
+  await idiSvjeze("/");
+  const broj = (await glavni().innerText()).replace(/\s+/g, " ").match(/Servisa ovaj mjesec (\d+)/)?.[1];
+  if (Number(broj) !== a.n) throw new Error(`kartica ${broj}, bez storniranih ${a.n}`);
+});
+
+await korak("QA #5: klijent koji duguje se ne može obrisati", async () => {
+  const [{ id }] = await sql("SELECT id FROM klijent WHERE ime = 'Drvo-Prom d.o.o.'");
+  await idiSvjeze(`/klijent/${id}`);
+  await dugme("Uredi").first().click();
+  await dugme("Obriši klijenta…").click();
+  await ocekuj(tekst("Prije brisanja upišite uplatu"), "upozorenje o dugu");
+  if (await dugme("Da, obriši").count()) throw new Error("ponuđeno brisanje klijenta sa dugom");
+  await dugme("U redu").click();
+});
+
+await korak("QA #10: isti telefon → upozorenje, pa „Ipak dodaj“", async () => {
+  await idi("/klijenti");
+  await dugme("Novi klijent").first().click();
+  await page.getByPlaceholder("npr. Amir Kovačević").fill("Prodavac Test");
+  await page.getByPlaceholder("06x xxx xxx").fill("061-234-567");
+  await page.getByPlaceholder("A12-B-345").fill("P11-T-001");
+  await page.getByPlaceholder("npr. VW Golf 6 1.9 TDI").fill("Škoda Fabia");
+  await dugme("Dodaj i nastavi").click();
+  await ocekuj(tekst("već ima Emir Hodžić"), "upozorenje o istom telefonu");
+  if ((await sql("SELECT COUNT(*) AS n FROM klijent WHERE ime = 'Prodavac Test'"))[0].n) throw new Error("upisan bez potvrde");
+  await dugme("Ipak dodaj novog klijenta").click();
+  await toast("Prodavac Test je dodan među klijente");
+});
+
+await korak("QA #13/#11: promjena vlasnika, pa brisanje vozila otkazuje termin (a vozilo sa dugom ne)", async () => {
+  const [{ id: vid }] = await sql("SELECT id FROM vozilo WHERE registracija = 'P11-T-001'");
+  await idiSvjeze(`/vozilo/${vid}`);
+  await dugme("Uredi vozilo").click();
+  await dugme("Promijeni vlasnika…").click();
+  await glavni().getByLabel("Novi vlasnik").fill("nermina");
+  await glavni().getByRole("button", { name: /Nermina Avdić/ }).click();
+  await dugme("Da, prebaci").click();
+  await toast("P11-T-001 je sada kod Nermina Avdić");
+  const [v] = await sql("SELECT k.ime FROM vozilo v JOIN klijent k ON k.id = v.klijent_id WHERE v.id = ?", [vid]);
+  if (v.ime !== "Nermina Avdić") throw new Error("vlasnik: " + v.ime);
+  // termin za ovo vozilo, pa brisanje vozila
+  await exec("INSERT INTO termin (vozilo_id, datum, opis) VALUES (?, ?, 'Test termin')", [vid, zaDana(3)]);
+  await idiSvjeze(`/vozilo/${vid}`);
+  await dugme("Uredi vozilo").click();
+  await dugme("Obriši vozilo…").click();
+  await ocekuj(tekst("zakazani termini ovog vozila se otkazuju"), "potvrda spominje termine");
+  await dugme("Da, obriši").click();
+  await toast("je obrisano");
+  const [t] = await sql("SELECT status FROM termin WHERE opis = 'Test termin'");
+  if (t.status !== "otkazan") throw new Error("termin: " + t.status);
+  // Caddy ima neplaćenu žiralno fakturu → ne može se obrisati
+  const [{ id: caddy }] = await sql("SELECT id FROM vozilo WHERE registracija = 'A12-K-778'");
+  await exec("INSERT INTO servis (vozilo_id, datum, opis, nacin_placanja) VALUES (?, ?, 'dug', 'kasnije')", [caddy, zaDana(0)]);
+  const [{ sid }] = await sql("SELECT MAX(id) AS sid FROM servis");
+  await exec("INSERT INTO servis_stavka (servis_id, opis, vrsta, kolicina, jm, cijena) VALUES (?, 'Rad', 'rad', 1, 'usl.', 10)", [sid]);
+  await idiSvjeze(`/vozilo/${caddy}`);
+  await dugme("Uredi vozilo").click();
+  await dugme("Obriši vozilo…").click();
+  await dugme("Da, obriši").click();
+  await ocekuj(tekst("Prije brisanja upišite uplatu"), "greška: vozilo sa dugom");
+});
+
+await korak("QA #12: uplata sa datumom (platio juče)", async () => {
+  await idiSvjeze("/servisi?tab=dug");
+  await glavni().getByRole("button", { name: "Uplata…" }).first().click();
+  await glavni().getByLabel("Datum uplate").fill(zaDana(-1));
+  await page.getByPlaceholder("0,00").fill("5");
+  await dugme("Upiši uplatu").click();
+  await toast("je platio 5,00 KM");
+  const [u] = await sql("SELECT datum, iznos FROM uplata ORDER BY id DESC LIMIT 1");
+  if (u.datum !== zaDana(-1) || u.iznos !== 5) throw new Error(JSON.stringify(u));
+});
+
+await korak("QA #14: kod za oporavak uklanja zaboravljenu lozinku", async () => {
+  await idi("/postavke");
+  await dugme("Napravi novi kod…").click();
+  const kod = (await glavni().getByLabel("Kod za oporavak").innerText()).trim();
+  if (!/^\d{4}-\d{4}$/.test(kod)) throw new Error("kod: " + kod);
+  await snimi("20-kod-za-oporavak");
+  await dugme("Zapisao sam").click();
+  await dugme("Zaključaj").click();
+  await ocekuj(page.getByRole("heading", { name: "Dobro došli" }), "ekran Prijava");
+  await dugme("Zaboravili ste lozinku?").click();
+  await page.getByLabel("Kod za oporavak").fill("0000-0000");
+  await dugme("Ukloni lozinku").click();
+  await ocekuj(tekst("Kod nije tačan"), "pogrešan kod");
+  await page.getByLabel("Kod za oporavak").fill(kod.replace("-", " "));
+  await dugme("Ukloni lozinku").click();
+  await ocekuj(page.getByRole("heading", { name: "Postavke" }), "ušao bez lozinke");
+  if (store.get("lozinka_hash") !== null) throw new Error("lozinka nije uklonjena");
 });
 
 await korak("Nema grešaka u konzoli browsera", async () => {

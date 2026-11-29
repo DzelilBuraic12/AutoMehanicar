@@ -2,7 +2,15 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState, type ReactNode } from "react";
 import { useToast } from "../app/Toast";
 import { Ikona, type ImeIkone } from "../components/Ikona";
-import { sacuvajPostavke, usePostavke, type Firma, type VelicinaSlova } from "../data/postavke";
+import {
+  ciframaKoda,
+  noviKodOporavka,
+  sacuvajPostavke,
+  ucitajPostavke,
+  usePostavke,
+  type Firma,
+  type VelicinaSlova,
+} from "../data/postavke";
 import {
   hashLozinke,
   listaKopija,
@@ -16,7 +24,7 @@ import {
   type Kopija,
   type Stampac,
 } from "../data/sistem";
-import { sljedeciBrojFakture } from "../data/upiti";
+import { sljedeciBrojFakture, zamrzniPodatkeNaFakturama } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { isoDatum } from "../lib/format";
 
@@ -398,7 +406,15 @@ function SekcijaLozinka() {
   const toast = useToast();
   const [forma, setForma] = useState<{ sadasnja: string; nova: string; ponovo: string } | null>(null);
   const [greska, setGreska] = useState("");
+  /** Novi kod za oporavak — prikazuje se samo jednom, dok ga korisnik ne zapiše. */
+  const [noviKod, setNoviKod] = useState<string | null>(null);
   const imaLozinku = !!p.lozinka_hash;
+
+  async function napraviKod() {
+    const kod = noviKodOporavka();
+    await sacuvajPostavke({ kod_oporavka_hash: await hashLozinke(ciframaKoda(kod)) });
+    setNoviKod(kod);
+  }
 
   async function sacuvaj() {
     if (!forma) return;
@@ -410,6 +426,7 @@ function SekcijaLozinka() {
     setForma(null);
     setGreska("");
     toast(imaLozinku ? "Lozinka je promijenjena." : "Lozinka je postavljena.");
+    if (!imaLozinku || !p.kod_oporavka_hash) await napraviKod();
   }
 
   type PoljeLozinke = keyof NonNullable<typeof forma>;
@@ -464,6 +481,31 @@ function SekcijaLozinka() {
             <button className="dugme-sekundarno" onClick={() => { setForma(null); setGreska(""); }}>Odustani</button>
           </div>
         </div>
+      )}
+      {noviKod && (
+        <div style={{ ...panel, background: "var(--bakar-bg)", borderColor: "var(--bakar-ivica)" }}>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>Kod za oporavak</span>
+          <span style={{ fontFamily: "var(--font-tablica)", fontSize: 30, letterSpacing: ".08em" }} aria-label="Kod za oporavak">
+            {noviKod}
+          </span>
+          <span style={{ fontSize: 14, color: "var(--tekst-2)" }}>
+            Zapišite ovaj kod i čuvajte ga odvojeno od računara. Ako zaboravite lozinku, na ekranu za prijavu kliknite
+            „Zaboravili ste lozinku?“ i upišite ovaj kod. Kod se više neće prikazati.
+          </span>
+          <div>
+            <button className="dugme-primarno" onClick={() => setNoviKod(null)}>Zapisao sam</button>
+          </div>
+        </div>
+      )}
+      {imaLozinku && !noviKod && (
+        <Red
+          naslov="Kod za oporavak"
+          opis={p.kod_oporavka_hash ? "Napravljen. Ako ste ga izgubili, napravite novi (stari prestaje važiti)." : "Nije napravljen — bez njega se zaboravljena lozinka teško uklanja."}
+        >
+          <DugmeIkona ikona="lock" onClick={napraviKod}>
+            {p.kod_oporavka_hash ? "Napravi novi kod…" : "Napravi kod…"}
+          </DugmeIkona>
+        </Red>
       )}
       <Red
         naslov={p.zapamcen_racunar ? "Ovaj računar je zapamćen" : "Ovaj računar nije zapamćen"}
@@ -528,6 +570,8 @@ function SekcijaKopija() {
     setRadi(true);
     try {
       await vratiKopiju(vracanje);
+      // Starija kopija možda nema zapamćene podatke na fakturama.
+      await zamrzniPodatkeNaFakturama((await ucitajPostavke()).firma);
       setVracanje(null);
       osvjezi();
       toast("Podaci su vraćeni iz kopije.");
