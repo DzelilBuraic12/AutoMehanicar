@@ -242,9 +242,11 @@ await korak("Faktura 113 je sada plaćena; storno uz potvrdu", async () => {
   await ocekuj(tekst("Plaćena"), "status plaćena");
   await dugme("Storniraj fakturu…").click();
   await ocekuj(tekst("Faktura ostaje u knjizi"), "upozorenje");
+  await ocekuj(tekst("Klijent je za ovu fakturu već platio 124,00 KM"), "upozorenje: novac treba vratiti");
   await dugme("Da, storniraj").click();
   await toast("je stornirana");
   await ocekuj(tekst("STORNIRANO — FAKTURA NE VAŽI"), "traka storno");
+  await ocekuj(tekst("Prije storna je uplaćeno 124,00 KM."), "uplaćeno prije storna");
   await snimi("07-stornirana");
 });
 
@@ -1112,7 +1114,7 @@ await korak("Obavijesti: „Treba nazvati sada“ = broj na zvonu; Obriši sve�
   const otvori = async () => {
     await dugme("Obriši sve…").click();
     const d = glavni().getByRole("dialog", { name: "Obriši obavijesti" });
-    await d.getByLabel(/Sve koji kasne/).check();
+    await d.getByLabel(/Sve kojima je rok prošao/).check();
     const n = Number((await d.getByRole("button", { name: /^Obriši \d+ podsjetnik/ }).innerText()).match(/\d+/)[0]);
     await d.getByRole("button", { name: /^Obriši \d+ podsjetnik/ }).click();
     await ocekuj(d.getByText(`Sigurno obrisati ${n} podsjetnik`), "druga potvrda");

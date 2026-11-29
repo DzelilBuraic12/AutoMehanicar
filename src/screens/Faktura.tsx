@@ -35,6 +35,9 @@ export function Faktura() {
   const broj = fmtBrojFakture(f.broj, f.godina);
   const st = STATUS_FAKTURE[f.status];
   const mozePlatiti = f.status === "neplacena" || f.status === "djelimicno";
+  /** Koliko je klijent već platio (gotovina odmah nema posebnu uplatu). */
+  const placeno = f.status === "placena" ? f.iznos : f.uplaceno;
+  const placenoPrijeStorna = f.nacin_placanja === "gotovina" ? f.iznos : f.uplaceno;
 
   async function radi(akcija: () => Promise<void>, poruka: string) {
     try {
@@ -106,6 +109,11 @@ export function Faktura() {
             >
               {fmtKM(f.iznos)} <span style={{ fontSize: 19, color: "var(--prigusen)" }}>KM</span>
             </span>
+            {f.status === "stornirana" && placenoPrijeStorna > 0.005 && (
+              <span style={{ fontSize: 14.5, color: "var(--tekst-2)" }}>
+                Prije storna je uplaćeno {fmtKM(placenoPrijeStorna)} KM.
+              </span>
+            )}
             {f.status === "djelimicno" && (
               <span style={{ fontSize: 14.5, color: "var(--tekst-2)" }}>
                 Uplaćeno {fmtKM(f.uplaceno)} KM, ostalo {fmtKM(f.iznos - f.uplaceno)} KM.
@@ -181,6 +189,12 @@ export function Faktura() {
                   Faktura ostaje u knjizi, ali se više ne računa u promet. Servis se poništava: podsjetnici i
                   termin vraćaju se kao prije njega. Ako je samo faktura bila pogrešna, upišite servis ponovo.
                 </span>
+                {placeno > 0.005 && (
+                  <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--crveno)", lineHeight: 1.45 }}>
+                    Klijent je za ovu fakturu već platio {fmtKM(placeno)} KM. Poslije storna mu taj novac vratite ili ga
+                    uračunajte kad ponovo upišete ispravan servis.
+                  </span>
+                )}
                 <div style={{ display: "flex", gap: 8 }}>
                   <button
                     className="dugme-primarno"

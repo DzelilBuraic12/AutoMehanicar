@@ -31,14 +31,18 @@ export function Obavijesti() {
   const vecZvani = svi.filter((p) => p.rezultat).length;
   const rokDolazi = svi.filter((p) => p.grupa === "kasnije" && !p.rezultat).length;
 
+  // Grupe kao na Pregledu: „Kasne“ i „Na red“ su samo oni koje tek treba zvati (isti brojevi kao
+  // kartice na Pregledu i zvono); već zvani (Ne treba mu, Dolazi, Za mjesec…) su u svojoj grupi.
+  const nezvani = svi.filter((p) => !p.rezultat);
   const grupe = [
-    { naslov: "Kasne sa servisom", boja: "var(--crveno)", redovi: svi.filter((p) => p.grupa === "kasni") },
+    { naslov: "Kasne sa servisom", boja: "var(--crveno)", redovi: nezvani.filter((p) => p.grupa === "kasni") },
     {
       naslov: `Na red u narednih ${dana_prije} ${dana_prije === 1 ? "dan" : "dana"}`,
       boja: "var(--tekst)",
-      redovi: svi.filter((p) => p.grupa === "uskoro"),
+      redovi: nezvani.filter((p) => p.grupa === "uskoro"),
     },
-    { naslov: "Kasnije", boja: "var(--tekst)", redovi: svi.filter((p) => p.grupa === "kasnije") },
+    { naslov: "Već zvani", boja: "var(--zeleno)", redovi: svi.filter((p) => p.rezultat) },
+    { naslov: "Kasnije (rok tek dolazi)", boja: "var(--tekst)", redovi: nezvani.filter((p) => p.grupa === "kasnije") },
   ];
 
   return (
@@ -146,7 +150,7 @@ function ObrisiSve({ svi }: { svi: Poziv[] }) {
   const [izbor, setIzbor] = useState<Izbor>("sve");
   const opcije: { kljuc: Izbor; labela: string; redovi: Poziv[] }[] = [
     { kljuc: "netreba", labela: "Samo one koji su rekli „Ne treba mu“", redovi: svi.filter((p) => p.rezultat === "netreba") },
-    { kljuc: "kasne", labela: "Sve koji kasne sa servisom", redovi: svi.filter((p) => p.grupa === "kasni") },
+    { kljuc: "kasne", labela: "Sve kojima je rok prošao (i već zvane)", redovi: svi.filter((p) => p.grupa === "kasni") },
     { kljuc: "sve", labela: "Sve obavijesti", redovi: svi },
   ];
   const izabrano = opcije.find((o) => o.kljuc === izbor)!;
