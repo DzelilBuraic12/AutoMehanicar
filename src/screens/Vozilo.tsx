@@ -7,7 +7,7 @@ import { PoljaForme, type PoljeDef } from "../components/PoljaForme";
 import { Tablica } from "../components/Tablica";
 import { ZakazaniTermini } from "../components/ZakazaniTermini";
 import { obrisiVozilo, promijeniVlasnika } from "../data/komande";
-import { listaKlijenata, urediVozilo, voziloDetalj, type VoziloDetalj } from "../data/upiti";
+import { listaKlijenata, urediVozilo, voziloDetalj, vratiPodsjetnik, type ObrisanPodsjetnik, type VoziloDetalj } from "../data/upiti";
 import { normalizuj, samoCifre } from "../lib/search";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtDatum, fmtKm, mnozina, parseBroj } from "../lib/format";
@@ -130,7 +130,48 @@ export function Vozilo() {
               )}
             </div>
           </div>}
+
+          {v.obrisaniPodsjetnici.length > 0 && <ObrisaniPodsjetnici lista={v.obrisaniPodsjetnici} mozeVratiti={!obrisano} />}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Historija: podsjetnici obrisani iz Obavijesti (kad su obrisani), sa „Vrati“ na listu za zvanje. */
+function ObrisaniPodsjetnici({ lista, mozeVratiti }: { lista: ObrisanPodsjetnik[]; mozeVratiti: boolean }) {
+  const toast = useToast();
+  async function vrati(p: ObrisanPodsjetnik) {
+    try {
+      await vratiPodsjetnik(p.id);
+    } catch (e) {
+      return toast(String(e));
+    }
+    osvjezi();
+    toast(`Podsjetnik „${p.razlog}“ je vraćen u Obavijesti.`);
+  }
+  return (
+    <div className={s.podatak} style={{ gap: 8 }} aria-label="Obrisani podsjetnici">
+      <span className={s.podatakLabela}>Obrisani podsjetnici</span>
+      <div className={s.lista}>
+        {lista.map((p) => (
+          <div key={p.id} className={s.listaRed} style={{ opacity: 0.85 }}>
+            <span style={{ fontSize: 15, fontWeight: 600, color: "var(--tekst-2)", textDecoration: "line-through" }}>{p.razlog}</span>
+            <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 13.5, color: "var(--labela)" }}>
+              <span>
+                rok {p.rok_datum ? fmtDatum(p.rok_datum) : p.rok_km ? `${fmtKm(p.rok_km)} km` : "—"} · obrisan {fmtDatum(p.obrisan_at.slice(0, 10))}
+              </span>
+              {mozeVratiti && (
+                <button
+                  onClick={() => vrati(p)}
+                  style={{ border: "none", background: "transparent", padding: 0, fontSize: 13.5, color: "var(--bakar-hover)", cursor: "pointer", textDecoration: "underline" }}
+                >
+                  Vrati
+                </button>
+              )}
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   );

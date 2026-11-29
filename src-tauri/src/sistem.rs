@@ -471,6 +471,7 @@ mod testovi {
         sqlx::raw_sql(crate::SHEMA_V4).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V5).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V6).execute(&pool).await.unwrap();
+        sqlx::raw_sql(crate::SHEMA_V7).execute(&pool).await.unwrap();
         pool
     }
 

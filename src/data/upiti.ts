@@ -194,7 +194,7 @@ export async function podsjetnici(
       SELECT id FROM servis WHERE vozilo_id = v.id AND obrisan_at IS NULL ORDER BY datum DESC, id DESC LIMIT 1
     )
     LEFT JOIN servis u ON u.id = p.uradjen_servis_id
-    WHERE p.uradjen_servis_id IS NULL OR u.datum = $1`, [isoDatum(danas)]);
+    WHERE p.obrisan_at IS NULL AND (p.uradjen_servis_id IS NULL OR u.datum = $1)`, [isoDatum(danas)]);
 
   const danasIso = isoDatum(danas);
   const rez: (Poziv & { _dana: number })[] = [];
@@ -251,6 +251,24 @@ export function labelaPoziva(r: StanjePoziva, datumPoziva?: string | null, termi
     return `Zvati opet ${fmtDatum(d).slice(0, 6)}`;
   }
   return { dolazi: "Dolazi na servis", netreba: "Ne treba mu", nije: "Nije se javio" }[r];
+}
+
+/**
+ * Obriši podsjetnik (iz Obavijesti): nestaje sa liste za zvanje, Pregleda, Termina i „Sljedeće na
+ * redu“ na vozilu, a ostaje u historiji vozila. Zakazani termin (ako ga ima) ostaje.
+ */
+export async function obrisiPodsjetnik(id: number) {
+  const d = await db();
+  await d.execute("UPDATE podsjetnik SET obrisan_at = datetime('now', 'localtime') WHERE id = $1 AND obrisan_at IS NULL", [id]);
+}
+
+/** Vrati obrisan podsjetnik — opet je na listi za zvanje, kao da još nije zvan. */
+export async function vratiPodsjetnik(id: number) {
+  const d = await db();
+  await d.execute(
+    "UPDATE podsjetnik SET obrisan_at = NULL, rezultat_poziva = NULL, datum_poziva = NULL WHERE id = $1",
+    [id],
+  );
 }
 
 export async function upisiPoziv(podsjetnikId: number, rezultat: RezultatPoziva | null) {
@@ -413,6 +431,9 @@ const UPISI_SQL = `
 
 export type PodsjetnikVozila = { id: number; razlog: string; opisRoka: string; kasni: boolean };
 
+/** Podsjetnik obrisan iz Obavijesti — ostaje u historiji vozila i može se vratiti. */
+export type ObrisanPodsjetnik = { id: number; razlog: string; rok_datum: string | null; rok_km: number | null; obrisan_at: string };
+
 export type VoziloDetalj = {
   id: number;
   registracija: string;
@@ -429,6 +450,7 @@ export type VoziloDetalj = {
   obrisan_at: string | null;
   upisi: UpisKnjige[];
   podsjetnici: PodsjetnikVozila[];
+  obrisaniPodsjetnici: ObrisanPodsjetnik[];
 };
 
 /** Prosjek km godišnje: upisan na vozilu, ili procjena iz prvog i zadnjeg servisa (bar ~3 mjeseca razmaka). */
@@ -443,7 +465,7 @@ function procijeniProsjek(upisi: UpisKnjige[]): number | null {
 
 export async function voziloDetalj(id: number, danas = new Date()): Promise<VoziloDetalj | null> {
   const d = await db();
-  const [v] = await d.select<Omit<VoziloDetalj, "upisi" | "podsjetnici">[]>(
+  const [v] = await d.select<Omit<VoziloDetalj, "upisi" | "podsjetnici" | "obrisaniPodsjetnici">[]>(
     `SELECT v.id, v.registracija, v.model, v.godiste, v.sasija, v.motor, v.km, v.prosjek_km_god,
             k.id AS klijent_id, k.ime, k.telefon, v.obrisan_at
      FROM vozilo v JOIN klijent k ON k.id = v.klijent_id
@@ -458,9 +480,13 @@ export async function voziloDetalj(id: number, danas = new Date()): Promise<Vozi
   const pods = v.obrisan_at
     ? []
     : await d.select<{ id: number; razlog: string; rok_datum: string | null; rok_km: number | null }[]>(
-        "SELECT id, razlog, rok_datum, rok_km FROM podsjetnik WHERE vozilo_id = $1 AND uradjen_servis_id IS NULL",
+        "SELECT id, razlog, rok_datum, rok_km FROM podsjetnik WHERE vozilo_id = $1 AND uradjen_servis_id IS NULL AND obrisan_at IS NULL",
         [id],
       );
+  const obrisaniPodsjetnici = await d.select<ObrisanPodsjetnik[]>(
+    "SELECT id, razlog, rok_datum, rok_km, obrisan_at FROM podsjetnik WHERE vozilo_id = $1 AND obrisan_at IS NOT NULL ORDER BY obrisan_at DESC, id DESC",
+    [id],
+  );
   const podsjetnici = pods
     .map((p) => {
       const ulaz = { ...p, km: zadnji?.km ?? v.km, km_datum: zadnji?.datum ?? null, prosjek_km_god: prosjek };
@@ -471,7 +497,7 @@ export async function voziloDetalj(id: number, danas = new Date()): Promise<Vozi
     .sort((a, b) => a._dana - b._dana)
     .map(({ _dana, ...p }) => p);
 
-  return { ...v, prosjek_km_god: prosjek, upisi, podsjetnici };
+  return { ...v, prosjek_km_god: prosjek, upisi, podsjetnici, obrisaniPodsjetnici };
 }
 
 export type KlijentDetalj = {

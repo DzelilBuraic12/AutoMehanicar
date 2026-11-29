@@ -1,12 +1,13 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Tablica } from "../components/Tablica";
 import { usePostavke } from "../data/postavke";
 import { useToast } from "../app/Toast";
-import { labelaPoziva, podsjetnici, upisiPoziv, type Poziv } from "../data/upiti";
+import { labelaPoziva, obrisiPodsjetnik, podsjetnici, upisiPoziv, type Poziv } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import s from "./Lista.module.css";
 
-const KOLONE = "170px minmax(0,1fr) minmax(0,1fr) 130px 170px";
+const KOLONE = "170px minmax(0,1fr) minmax(0,1fr) 130px 210px";
 
 /** „05.11.2026 · kasni 20 dana“ → ["05.11.2026", "kasni 20 dana"] */
 function podijeliRok(opis: string): [string, string] {
@@ -34,7 +35,8 @@ export function Obavijesti() {
       <div className={s.naslovBlok}>
         <h1>Obavijesti</h1>
         <span className={s.podnaslov}>
-          Podsjetnike knjiga pravi sama kad upišete servis. Pozive označavate na Pregledu.
+          Podsjetnike knjiga pravi sama kad upišete servis. Pozive označavate na Pregledu. Podsjetnik koji više ne
+          treba (npr. klijent ne dolazi) obrišite — ostaje zapisan u historiji vozila.
         </span>
       </div>
 
@@ -65,7 +67,21 @@ export function Obavijesti() {
 
 function Red({ p, onKlik }: { p: Poziv; onKlik: () => void }) {
   const toast = useToast();
+  const [pitaBrisanje, setPitaBrisanje] = useState(false);
   const [rok, pod] = podijeliRok(p.opisRoka);
+
+  async function obrisi(e: React.MouseEvent) {
+    e.stopPropagation();
+    try {
+      await obrisiPodsjetnik(p.id);
+    } catch (err) {
+      return toast(String(err));
+    }
+    osvjezi();
+    toast(`Podsjetnik „${p.razlog}“ za ${p.ime} (${p.registracija}) je obrisan. Ostaje u historiji vozila.`);
+  }
+  const link = { border: "none", background: "transparent", padding: 0, fontSize: 13, cursor: "pointer", textDecoration: "underline" } as const;
+  const malo = { height: 30, padding: "0 10px", fontSize: 13.5 } as const;
   // Upisan rezultat poziva (npr. „Ne treba mu“ greškom) može se poništiti i kasnije.
   const mozeVratiti = !!p.rezultat && p.rezultat !== "uradjeno";
 
@@ -107,17 +123,42 @@ function Red({ p, onKlik }: { p: Poziv; onKlik: () => void }) {
         <span className={s.vlasnik}>{p.telefon}</span>
       </span>
       <span><Tablica reg={p.registracija} velicina="mala" /></span>
-      <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
-        <span style={{ textAlign: "right", fontSize: 14.5, fontWeight: 600, color: boja }}>{stanje}</span>
-        {mozeVratiti && (
-          <button
-            onClick={vratiNaZvanje}
-            style={{ border: "none", background: "transparent", padding: 0, fontSize: 13, color: "var(--bakar)", cursor: "pointer", textDecoration: "underline" }}
-          >
-            Vrati na zvanje
-          </button>
-        )}
-      </span>
+      {pitaBrisanje ? (
+        <span
+          style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5 }}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <span style={{ fontSize: 13.5, color: "var(--tekst-2)", textAlign: "right" }}>Obrisati podsjetnik?</span>
+          <span style={{ display: "flex", gap: 6 }}>
+            <button className="dugme-primarno" style={{ ...malo, background: "var(--crveno)" }} onClick={obrisi}>
+              Da, obriši
+            </button>
+            <button className="dugme-sekundarno" style={malo} onClick={() => setPitaBrisanje(false)}>Ne</button>
+          </span>
+        </span>
+      ) : (
+        <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
+          <span style={{ textAlign: "right", fontSize: 14.5, fontWeight: 600, color: boja }}>{stanje}</span>
+          <span style={{ display: "flex", gap: 12 }}>
+            {mozeVratiti && (
+              <button onClick={vratiNaZvanje} style={{ ...link, color: "var(--bakar)" }}>
+                Vrati na zvanje
+              </button>
+            )}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setPitaBrisanje(true);
+              }}
+              style={{ ...link, color: "var(--crveno)" }}
+              aria-label={`Obriši podsjetnik ${p.razlog} za ${p.ime}`}
+            >
+              Obriši
+            </button>
+          </span>
+        </span>
+      )}
     </div>
   );
 }

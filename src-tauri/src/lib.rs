@@ -189,6 +189,13 @@ CREATE INDEX faktura_servis ON faktura(servis_id);
 CREATE INDEX termin_status ON termin(status);
 "#;
 
+/// Podsjetnik se može obrisati iz Obavijesti (npr. klijent kasni mjesecima, ne dolazi više).
+/// Obrisan nestaje iz Obavijesti, Pregleda, Termina i „Sljedeće na redu“, a ostaje u historiji
+/// vozila („Obrisani podsjetnici“) odakle se može vratiti.
+pub const SHEMA_V7: &str = r#"
+ALTER TABLE podsjetnik ADD COLUMN obrisan_at TEXT;
+"#;
+
 /// Servisi bez zapamćenog vlasnika (vraćena kopija iz starije verzije, primjer-podaci) dobiju
 /// sadašnjeg vlasnika vozila.
 pub const POPUNI_VLASNIKA_SERVISA: &str =
@@ -235,6 +242,12 @@ pub fn run() {
             version: 6,
             description: "servis_pamti_vlasnika",
             sql: SHEMA_V6,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 7,
+            description: "podsjetnik_obrisan",
+            sql: SHEMA_V7,
             kind: MigrationKind::Up,
         },
     ];

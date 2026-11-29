@@ -75,6 +75,9 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
   briše; zakazani termini se otkazuju. Vozilo može promijeniti vlasnika (knjiga ide sa vozilom).
 - Termini: zakazani termini i podsjetnici (rok danas ili kasnije, još nezakazani) po mjesecima, sa
   pregledom popunjenosti po godinama (januar–decembar); „Zakaži termin“ pretvara podsjetnik u termin.
+- Podsjetnik se može obrisati u Obavijestima (npr. klijent kasni mjesecima ili više ne dolazi): nestaje iz
+  Obavijesti, Pregleda, Termina i „Sljedeće na redu“ na vozilu, a ostaje na vozilu pod „Obrisani
+  podsjetnici“ (sa datumom), odakle se može vratiti. Novi servis za isti razlog pravi novi podsjetnik.
 - Poziv „Dolazi“ važi dok termin ne prođe (bez termina 14 dana); otkazan termin vraća klijenta na zvanje.
 - Lozinka: pri postavljanju se dobije kod za oporavak („Zaboravili ste lozinku?“ na prijavi).
 - Rezervne kopije: pri pokretanju, pri zatvaranju i nakon izmjena (najviše jednom u 5 min), u glavni

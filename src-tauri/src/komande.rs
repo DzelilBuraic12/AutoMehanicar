@@ -365,7 +365,8 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
     // Stari otvoreni podsjetnici za iste razloge su ovim servisom urađeni.
     for razlog in &s.razlozi {
         sqlx::query(
-            "UPDATE podsjetnik SET uradjen_servis_id = ? WHERE vozilo_id = ? AND razlog = ? AND uradjen_servis_id IS NULL",
+            "UPDATE podsjetnik SET uradjen_servis_id = ?
+             WHERE vozilo_id = ? AND razlog = ? AND uradjen_servis_id IS NULL AND obrisan_at IS NULL",
         )
         .bind(servis_id)
         .bind(s.vozilo_id)
@@ -902,6 +903,7 @@ mod testovi {
         sqlx::raw_sql(crate::SHEMA_V4).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V5).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V6).execute(&pool).await.unwrap();
+        sqlx::raw_sql(crate::SHEMA_V7).execute(&pool).await.unwrap();
         pool
     }
 
@@ -1592,6 +1594,24 @@ mod testovi {
         assert_eq!(k, novi);
         let kupac: String = sqlx::query_scalar("SELECT kupac_ime FROM faktura").fetch_one(&pool).await.unwrap();
         assert_eq!(kupac, "Amir Kovačević", "stara faktura ostaje na starom vlasniku");
+    }
+
+    /// Obrisan podsjetnik (iz Obavijesti) ostaje u historiji kakav je: novi servis za isti razlog
+    /// ga ne zatvara, nego pravi novi.
+    #[tokio::test]
+    async fn obrisan_podsjetnik_ostaje_u_historiji() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        sqlx::query("INSERT INTO podsjetnik (vozilo_id, razlog, rok_datum, obrisan_at) VALUES (?, 'Ulje + filteri', '2026-01-01', '2026-03-01 10:00:00')")
+            .bind(vid).execute(&pool).await.unwrap();
+        sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, false)).await.unwrap();
+        let (uradjen, obrisan): (Option<i64>, Option<String>) =
+            sqlx::query_as("SELECT uradjen_servis_id, obrisan_at FROM podsjetnik WHERE rok_datum = '2026-01-01'")
+                .fetch_one(&pool).await.unwrap();
+        assert_eq!((uradjen, obrisan.as_deref()), (None, Some("2026-03-01 10:00:00")));
+        let novi: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podsjetnik WHERE obrisan_at IS NULL AND uradjen_servis_id IS NULL")
+            .fetch_one(&pool).await.unwrap();
+        assert_eq!(novi, 1, "servis je napravio novi podsjetnik");
     }
 
     /// U 2029. se vide fakture iz 2026: brojevi kreću od 001 svake godine, stare ostaju netaknute.

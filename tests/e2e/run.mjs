@@ -1039,6 +1039,37 @@ await korak("Novi računar: prazna knjiga → „Vrati podatke iz kopije…“ s
   if (await tekst("Prelazite na novi računar?").count()) throw new Error("ponuda ostala poslije vraćanja");
 });
 
+await korak("Obavijesti: obriši podsjetnik → nestane i sa vozila, ostane u historiji vozila, pa Vrati", async () => {
+  const bedz = async () => Number((await page.getByRole("link", { name: /Obavijesti/ }).innerText()).match(/\d+/)?.[0] ?? 0);
+  await idiSvjeze("/obavijesti");
+  const prije = await bedz();
+  const oznaka = await glavni().locator('[role="button"]', { hasText: "Treba nazvati" }).first()
+    .getByRole("button", { name: /^Obriši podsjetnik/ }).getAttribute("aria-label");
+  const [, razlog, ime] = oznaka.match(/^Obriši podsjetnik (.+) za (.+)$/);
+  const red = glavni().locator('[role="button"]', { hasText: razlog }).filter({ hasText: ime }).first();
+  await red.getByRole("button", { name: oznaka, exact: true }).click();
+  await red.getByRole("button", { name: "Ne", exact: true }).click(); // predomislio se
+  await red.getByRole("button", { name: oznaka, exact: true }).click();
+  await red.getByRole("button", { name: "Da, obriši" }).click();
+  await toast("Ostaje u historiji vozila");
+  if (await glavni().getByRole("button", { name: oznaka, exact: true }).count()) throw new Error("obrisan podsjetnik i dalje u Obavijestima");
+  if ((await bedz()) !== prije - 1) throw new Error(`bedž ${await bedz()}, a bio je ${prije}`);
+  const [p] = await sql("SELECT id, vozilo_id, razlog FROM podsjetnik WHERE obrisan_at IS NOT NULL");
+  // vozilo: nije u „Sljedeće na redu“, jeste u „Obrisani podsjetnici“
+  await idiSvjeze(`/vozilo/${p.vozilo_id}`);
+  const historija = glavni().getByLabel("Obrisani podsjetnici");
+  await ocekuj(historija.getByText(p.razlog), "obrisan podsjetnik u historiji vozila");
+  const aktivni = await sql("SELECT COUNT(*) AS n FROM podsjetnik WHERE vozilo_id = ? AND razlog = ? AND obrisan_at IS NULL AND uradjen_servis_id IS NULL", [p.vozilo_id, p.razlog]);
+  const naRedu = await glavni().getByText(p.razlog, { exact: true }).count();
+  if (naRedu !== 1 + aktivni[0].n) throw new Error(`„${p.razlog}“ se na vozilu vidi ${naRedu} puta`);
+  await snimi("24b-obrisan-podsjetnik-na-vozilu");
+  await historija.getByRole("button", { name: "Vrati" }).click();
+  await toast("je vraćen u Obavijesti");
+  await idiSvjeze("/obavijesti");
+  await ocekuj(glavni().getByRole("button", { name: oznaka, exact: true }), "vraćen podsjetnik opet u Obavijestima");
+  if ((await bedz()) !== prije) throw new Error("bedž nije vraćen");
+});
+
 // ── Historija (fakture i servisi kroz godine, prodana i obrisana vozila) ──
 const pretragaHistorije = () => glavni().getByLabel("Pretraga servisa i faktura");
 const godineHistorije = () => glavni().getByRole("group", { name: "Godina" });
