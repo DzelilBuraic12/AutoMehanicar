@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { kopijaNakonPromjene } from "./sistem";
 
 // Jednostavno globalno „osvježi“: nakon svake izmjene u bazi pozovi osvjezi(),
 // pa svi otvoreni useUpit-ovi ponovo učitaju podatke (npr. bedž u sidebaru + Pregled).
@@ -8,6 +9,7 @@ const slusaoci = new Set<() => void>();
 export function osvjezi() {
   verzija++;
   slusaoci.forEach((f) => f());
+  kopijaNakonPromjene();
 }
 
 function pretplati(f: () => void) {

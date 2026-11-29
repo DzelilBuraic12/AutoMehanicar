@@ -8,7 +8,8 @@ import s from "./Lista.module.css";
 // Tab „Po mjesecima“ u Servisi i fakture: promet svakog mjeseca u godini i ukupno za godinu.
 // Promet = zbir servisa bez storniranih faktura (isto kao kartica „Promet ovaj mjesec“ na Pregledu).
 
-export const MJESECI = ["Januar", "Februar", "Mart", "April", "Maj", "Juni", "Juli", "August", "Septembar", "Oktobar", "Novembar", "Decembar"];
+import { MJESECI } from "../lib/format";
+export { MJESECI };
 const KOLONE = "150px 90px minmax(0,1fr) 120px 120px 130px 140px";
 
 const prazan = (mjesec: string): MjesecPrometa => ({ mjesec, servisa: 0, rad: 0, dijelovi: 0, promet: 0, nenaplaceno: 0 });

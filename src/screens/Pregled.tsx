@@ -18,6 +18,8 @@ import {
   type RezultatPoziva,
 } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
+import { open } from "@tauri-apps/plugin-dialog";
+import { vratiPodatkeIzKopije } from "../data/kopije";
 import { fmtDatum, fmtDugiDatum, fmtKM, fmtKm, fmtMjesec, isoDatum, zaDana } from "../lib/format";
 import s from "./Pregled.module.css";
 
@@ -98,6 +100,8 @@ export function Pregled() {
         <span className={s.datum}>{fmtDugiDatum(danas)}</span>
         <h1>Pregled</h1>
       </div>
+
+      {stat?.klijenata === 0 && <PraznaKnjiga />}
 
       <div className={s.kartice}>
         {kartice.map((k) => (
@@ -293,6 +297,57 @@ function RedPoziva({ p }: { p: Poziv }) {
           <button className={s.pilula} onClick={() => upisi("dolazi")}>Bez datuma</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Prazna knjiga (prvo pokretanje ili novi računar): ponudi vraćanje podataka iz kopije, npr. sa USB stika. */
+function PraznaKnjiga() {
+  const toast = useToast();
+  const [radi, setRadi] = useState(false);
+
+  async function vrati() {
+    const izbor = await open({
+      title: "Odaberite kopiju servisne knjige (npr. sa USB stika)",
+      directory: false,
+      multiple: false,
+      filters: [{ name: "Kopija servisne knjige", extensions: ["db"] }],
+    });
+    if (typeof izbor !== "string") return;
+    setRadi(true);
+    try {
+      const iPostavke = await vratiPodatkeIzKopije(izbor);
+      toast(iPostavke ? "Podaci i postavke su vraćeni iz kopije." : "Podaci su vraćeni iz kopije.");
+    } catch (e) {
+      toast(String(e));
+    } finally {
+      setRadi(false);
+    }
+  }
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 16,
+        padding: "16px 20px",
+        border: "1px solid var(--bakar-ivica)",
+        borderRadius: 10,
+        background: "var(--bakar-bg)",
+      }}
+    >
+      <Ikona ime="upload" velicina={22} style={{ color: "var(--bakar-hover)", flex: "none" }} />
+      <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
+        <span style={{ fontSize: 16, fontWeight: 600 }}>Knjiga je prazna</span>
+        <span style={{ fontSize: 14.5, color: "var(--tekst-2)" }}>
+          Prelazite na novi računar? Priključite USB stik sa kopijom i vratite sve podatke i postavke. Ako počinjete
+          ispočetka, samo upišite prvi servis.
+        </span>
+      </span>
+      <button className="dugme-primarno" style={{ flex: "none" }} onClick={vrati} disabled={radi}>
+        Vrati podatke iz kopije…
+      </button>
     </div>
   );
 }

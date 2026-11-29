@@ -9,7 +9,7 @@ WITH sv AS (
   SELECT s.id, s.vozilo_id, s.datum, s.km, s.opis, s.nacin_placanja,
          COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
          COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS uplaceno,
-         f.id AS f_id, f.broj AS f_broj, f.godina AS f_godina, f.status AS f_status
+         f.id AS f_id, f.broj AS f_broj, f.godina AS f_godina, f.status AS f_status, f.datum AS f_datum
   FROM servis s
   LEFT JOIN faktura f ON f.id = s.faktura_id
   WHERE s.obrisan_at IS NULL
@@ -31,6 +31,8 @@ export type StatistikaPregleda = {
   prometMjesec: number;
   dugujuKlijenata: number;
   dugujuUkupno: number;
+  /** 0 = prazna knjiga (npr. novi računar) → Pregled nudi vraćanje iz kopije. */
+  klijenata: number;
 };
 
 export async function statistikaPregleda(danas = new Date()): Promise<StatistikaPregleda> {
@@ -51,7 +53,9 @@ export async function statistikaPregleda(danas = new Date()): Promise<Statistika
      JOIN klijent k ON k.id = v.klijent_id AND k.obrisan_at IS NULL
      WHERE x.ostatak > 0.005`,
   );
+  const [k] = await d.select<{ n: number }[]>("SELECT COUNT(*) AS n FROM klijent WHERE obrisan_at IS NULL");
   return {
+    klijenata: k.n,
     servisaMjesec: m.n ?? 0,
     prometMjesec: m.promet ?? 0,
     dugujuKlijenata: dug.klijenata,
@@ -102,6 +106,10 @@ export type Poziv = {
   razlog: string;
   grupa: Grupa;
   opisRoka: string;
+  /** Rok (ISO) — iz datuma ili procijenjen iz kilometraže; null = nema roka. */
+  rokDatum: string | null;
+  /** Rok je procijenjen iz kilometraže (prikazuje se sa „≈“). */
+  poKm: boolean;
   rezultat: StanjePoziva | null;
   datumPoziva: string | null;
   /** Datum zakazanog termina iz ovog poziva („Dolazi 15.12.“). */
@@ -201,13 +209,15 @@ export async function podsjetnici(
       pozivJosVazi(r.rezultat_poziva, r.datum_poziva, danas, r.termin_datum);
     if (pozivVazi && !ukljuciPozvane) continue;
     // Urađen podsjetnik ostaje na listi samo danas (zatamnjen) — i to ako je bio za zvanje.
-    const { datum } = procijeniRok(ulaz);
+    const { datum, poKm } = procijeniRok(ulaz);
     const dana = datum ? danaIzmedju(danas, datum) : null;
     rez.push({
       id: r.id,
       razlog: r.razlog,
       grupa: grupaRoka(dana, danaPrije),
       opisRoka: opisRoka(ulaz, danas),
+      rokDatum: datum ? isoDatum(datum) : null,
+      poKm,
       rezultat: uradjenDanas ? "uradjeno" : nazvanDanas || pozivVazi ? r.rezultat_poziva : null,
       nazvanDanas,
       datumPoziva: r.datum_poziva,
@@ -548,16 +558,19 @@ export type KlijentUListi = {
   zadnji_datum: string | null;
 };
 
+/** Abecedno po bosanskom (C, Č, Ć, D, Dž, Đ … S, Š … Z, Ž) — SQLite to ne zna. */
+const abeceda = new Intl.Collator("bs", { sensitivity: "base" });
+
 export async function listaKlijenata(): Promise<KlijentUListi[]> {
   const d = await db();
-  return d.select<KlijentUListi[]>(`
+  const redovi = await d.select<KlijentUListi[]>(`
     SELECT k.id, k.ime, k.telefon,
            (SELECT GROUP_CONCAT(registracija, '|') FROM vozilo WHERE klijent_id = k.id AND obrisan_at IS NULL) AS registracije,
            (SELECT MAX(s.datum) FROM servis s JOIN vozilo v ON v.id = s.vozilo_id
              WHERE v.klijent_id = k.id AND s.obrisan_at IS NULL) AS zadnji_datum
     FROM klijent k
-    WHERE k.obrisan_at IS NULL
-    ORDER BY k.ime COLLATE NOCASE`);
+    WHERE k.obrisan_at IS NULL`);
+  return redovi.sort((a, b) => abeceda.compare(a.ime, b.ime));
 }
 
 // ───────────── Servisi i fakture ─────────────
@@ -581,6 +594,8 @@ export type ServisURedu = {
   f_broj: number | null;
   f_godina: number | null;
   f_status: StatusFakture | null;
+  /** Datum izdavanja fakture (može biti kasniji od datuma servisa). */
+  f_datum: string | null;
 };
 
 /** Svi servisi (najnoviji prvi) sa iznosom, uplatama, ostatkom duga i stanjem fakture. */
@@ -591,7 +606,7 @@ export async function sviServisi(): Promise<ServisURedu[]> {
     SELECT sv.id, sv.datum, sv.km, sv.opis, sv.nacin_placanja, sv.iznos, sv.uplaceno,
            ${OSTATAK} AS ostatak,
            v.id AS vozilo_id, v.registracija, v.model, k.id AS klijent_id, k.ime, k.telefon,
-           sv.f_id AS faktura_id, sv.f_broj, sv.f_godina, sv.f_status
+           sv.f_id AS faktura_id, sv.f_broj, sv.f_godina, sv.f_status, sv.f_datum
     FROM sv
     JOIN vozilo v ON v.id = sv.vozilo_id
     JOIN klijent k ON k.id = v.klijent_id

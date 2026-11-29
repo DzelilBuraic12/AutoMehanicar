@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useToast } from "../app/Toast";
 import { BiracVozila } from "../components/BiracVozila";
@@ -6,32 +6,68 @@ import { Ikona } from "../components/Ikona";
 import { Tablica } from "../components/Tablica";
 import { zakaziTermin } from "../data/komande";
 import { otkaziTermin } from "../data/komande";
-import { pomjeriTermin, termini, vozilaZaIzbor, type Termin } from "../data/upiti";
+import { usePostavke } from "../data/postavke";
+import { labelaPoziva, podsjetnici, pomjeriTermin, termini, vozilaZaIzbor, type Poziv, type Termin } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
-import { fmtDan, fmtDatum, isoDatum, zaDana } from "../lib/format";
+import { fmtDatum, fmtMjesecGodina, isoDatum, mnozina, MJESECI, zaDana } from "../lib/format";
 import s from "./Lista.module.css";
 
-// Zakazani termini: ko kad dolazi na servis. Propušteni (datum prošao, nije došao) su na vrhu.
+// Termini: zakazani termini (ko kad dolazi) i podsjetnici (ko kad treba doći), po mjesecima.
+// Na vrhu pregled narednih 12 mjeseci — koliko je koji mjesec popunjen. Propušteni termini su prvi.
 
 const KOLONE = "90px minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr) 290px";
 
+/** Podsjetnik koji ide u Termine: rok danas ili kasnije, nije zakazan, a klijent nije rekao „ne treba“. */
+const ocekivan = (danas: string) => (p: Poziv) =>
+  !!p.rokDatum && p.rokDatum >= danas && !p.terminDatum && p.rezultat !== "netreba" && p.rezultat !== "uradjeno";
+
+type Unos =
+  | { vrsta: "termin"; datum: string; kljuc: string; t: Termin }
+  | { vrsta: "podsjetnik"; datum: string; kljuc: string; p: Poziv };
+
+/** "2026-11" i narednih 11 mjeseci */
+function sljedecih12(danas: string): string[] {
+  const d = new Date(danas.slice(0, 7) + "-01T00:00:00");
+  return Array.from({ length: 12 }, (_, i) => {
+    const m = new Date(d.getFullYear(), d.getMonth() + i, 1);
+    return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`;
+  });
+}
+
+const brojeva = (n: number, jedan: string, dva: string, pet: string) => `${n} ${mnozina(n, jedan, dva, pet)}`;
+
 export function Termini() {
   const [params, setParams] = useSearchParams();
+  const { dana_prije } = usePostavke();
   const { podaci: lista = [] } = useUpit(() => termini());
+  const { podaci: pods = [] } = useUpit(() => podsjetnici(dana_prije, new Date(), true), [dana_prije]);
   const danas = isoDatum();
-  const sutra = zaDana(1);
   const noviOtvoren = params.has("novi");
+  const izabran = params.get("mjesec");
 
   const propusteni = lista.filter((t) => t.status === "zakazan" && t.datum < danas);
-  const buduci = lista.filter((t) => t.datum >= danas);
-  const dani = [...new Set(buduci.map((t) => t.datum))];
+  const unosi: Unos[] = [
+    ...lista.filter((t) => t.datum >= danas).map((t): Unos => ({ vrsta: "termin", datum: t.datum, kljuc: `t${t.id}`, t })),
+    ...pods.filter(ocekivan(danas)).map((p): Unos => ({ vrsta: "podsjetnik", datum: p.rokDatum!, kljuc: `p${p.id}`, p })),
+  ].sort((a, b) => a.datum.localeCompare(b.datum) || (a.vrsta === b.vrsta ? 0 : a.vrsta === "termin" ? -1 : 1));
+
+  const uMjesecu = (m: string) => unosi.filter((u) => u.datum.startsWith(m));
+  const brojevi = (m: string) => {
+    const u = uMjesecu(m);
+    return { termina: u.filter((x) => x.vrsta === "termin").length, podsjetnika: u.filter((x) => x.vrsta === "podsjetnik").length };
+  };
+  const mjeseciSaUnosima = [...new Set(unosi.map((u) => u.datum.slice(0, 7)))];
+  const prikazani = izabran ? [izabran] : mjeseciSaUnosima;
+  const izaberi = (m: string | null) => setParams(m ? { mjesec: m } : {}, { replace: true });
 
   return (
     <div className={s.ekran}>
       <div className={s.zaglavlje}>
         <div className={s.naslovBlok}>
           <h1>Termini</h1>
-          <span className={s.podnaslov}>Ko kad dolazi na servis. Kad upišete servis, termin se sam označi kao „Došao“.</span>
+          <span className={s.podnaslov}>
+            Ko kad dolazi i ko kad treba doći (podsjetnici), po mjesecima. Upisan servis označi termin kao „Došao“.
+          </span>
         </div>
         {!noviOtvoren && (
           <button className={`dugme-primarno ${s.dugmeNovi}`} onClick={() => setParams({ novi: "1" }, { replace: true })}>
@@ -49,45 +85,224 @@ export function Termini() {
         />
       )}
 
-      {lista.filter((t) => t.status === "zakazan").length === 0 && !noviOtvoren && (
+      <PregledMjeseci mjeseci={sljedecih12(danas)} brojevi={brojevi} izabran={izabran} onIzbor={izaberi} />
+
+      {propusteni.length === 0 && unosi.length === 0 && !noviOtvoren && (
         <div className={s.prazno} style={{ border: "1px solid var(--ivica)", borderRadius: 10 }}>
-          Nema zakazanih termina. Kliknite „Novi termin“, ili na Pregledu „Nazvao sam“ → „Dolazi“.
+          Nema zakazanih termina ni podsjetnika. Kliknite „Novi termin“, ili na Pregledu „Nazvao sam“ → „Dolazi“.
         </div>
       )}
 
-      {propusteni.length > 0 && (
-        <Grupa naslov="Propušteni — nisu došli" boja="var(--crveno)" termini={propusteni} danas={danas} />
+      {propusteni.length > 0 && !izabran && (
+        <Grupa naslov="Propušteni — nisu došli" boja="var(--crveno)" pod={brojeva(propusteni.length, "termin", "termina", "termina")}>
+          {propusteni.map((t) => (
+            <RedTermina key={t.id} t={t} danas={danas} saDatumom />
+          ))}
+        </Grupa>
       )}
-      {dani.map((d) => (
-        <Grupa
-          key={d}
-          naslov={d === danas ? `Danas · ${fmtDatum(d)}` : d === sutra ? `Sutra · ${fmtDatum(d)}` : fmtDan(d)}
-          boja={d === danas ? "var(--bakar-hover)" : "var(--tekst)"}
-          termini={buduci.filter((t) => t.datum === d)}
-          danas={danas}
-        />
-      ))}
+
+      {izabran && (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 15, color: "var(--tekst-2)" }}>
+          <span>Prikazan je samo <b>{fmtMjesecGodina(izabran).toLowerCase()}</b>.</span>
+          <button className="dugme-sekundarno" style={{ height: 34, fontSize: 14, padding: "0 12px" }} onClick={() => izaberi(null)}>
+            Prikaži sve mjesece
+          </button>
+        </div>
+      )}
+
+      {prikazani.map((m) => {
+        const b = brojevi(m);
+        const u = uMjesecu(m);
+        return (
+          <Grupa
+            key={m}
+            naslov={fmtMjesecGodina(m)}
+            boja={m === danas.slice(0, 7) ? "var(--bakar-hover)" : "var(--tekst)"}
+            pod={`${brojeva(b.termina, "termin", "termina", "termina")} · ${brojeva(b.podsjetnika, "podsjetnik", "podsjetnika", "podsjetnika")}`}
+          >
+            {u.map((x) =>
+              x.vrsta === "termin" ? (
+                <RedTermina key={x.kljuc} t={x.t} danas={danas} saDatumom />
+              ) : (
+                <RedPodsjetnika key={x.kljuc} p={x.p} danas={danas} />
+              ),
+            )}
+            {u.length === 0 && <div className={s.prazno}>U ovom mjesecu nema termina ni podsjetnika.</div>}
+          </Grupa>
+        );
+      })}
     </div>
   );
 }
 
-function Grupa({ naslov, boja, termini, danas }: { naslov: string; boja: string; termini: Termin[]; danas: string }) {
+function Grupa({ naslov, boja, pod, children }: { naslov: string; boja: string; pod: string; children: ReactNode }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <span style={{ display: "flex", gap: 8, fontSize: 15, fontWeight: 600, color: boja }}>
+      <span style={{ display: "flex", alignItems: "baseline", gap: 10, fontSize: 16, fontWeight: 600, color: boja }}>
         {naslov}
-        <span style={{ color: "var(--labela)", fontWeight: 500 }}>{termini.length}</span>
+        <span style={{ color: "var(--labela)", fontWeight: 500, fontSize: 14.5 }}>{pod}</span>
       </span>
-      <div className={s.tabela}>
-        {termini.map((t) => (
-          <RedTermina key={t.id} t={t} danas={danas} />
-        ))}
-      </div>
+      <div className={s.tabela}>{children}</div>
     </div>
   );
 }
 
-export function RedTermina({ t, danas, kompaktno }: { t: Termin; danas: string; kompaktno?: boolean }) {
+/** 12 mjeseci: koliko je koji popunjen (zakazani termini + podsjetnici). Klik = samo taj mjesec. */
+function PregledMjeseci({
+  mjeseci,
+  brojevi,
+  izabran,
+  onIzbor,
+}: {
+  mjeseci: string[];
+  brojevi: (m: string) => { termina: number; podsjetnika: number };
+  izabran: string | null;
+  onIzbor: (m: string | null) => void;
+}) {
+  const max = Math.max(1, ...mjeseci.map((m) => brojevi(m).termina + brojevi(m).podsjetnika));
+  const godina = mjeseci[0].slice(0, 4);
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0,1fr))", gap: 10 }} aria-label="Popunjenost po mjesecima">
+      {mjeseci.map((m) => {
+        const b = brojevi(m);
+        const ukupno = b.termina + b.podsjetnika;
+        const aktivan = izabran === m;
+        return (
+          <button
+            key={m}
+            onClick={() => onIzbor(aktivan ? null : m)}
+            aria-pressed={aktivan}
+            aria-label={`${fmtMjesecGodina(m)}: ${b.termina} zakazano, ${b.podsjetnika} podsjetnika`}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              padding: "10px 12px 12px",
+              border: `1px solid ${aktivan ? "var(--bakar)" : "var(--ivica)"}`,
+              borderRadius: 10,
+              background: aktivan ? "var(--bakar-bg)" : "var(--kartica)",
+              textAlign: "left",
+              cursor: "pointer",
+              color: "var(--tekst)",
+            }}
+          >
+            <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--prigusen)" }}>
+              {MJESECI[Number(m.slice(5)) - 1]}
+              {m.slice(0, 4) !== godina ? ` ${m.slice(0, 4)}.` : ""}
+            </span>
+            <span style={{ fontFamily: "var(--font-naslov)", fontSize: 26, lineHeight: 1, color: ukupno ? "var(--tekst)" : "var(--labela)" }}>
+              {ukupno}
+            </span>
+            <span style={{ display: "flex", flexDirection: "column", gap: 1, fontSize: 12.5, color: "var(--labela)", minHeight: 32 }}>
+              {ukupno ? (
+                <>
+                  <span><Tacka boja="var(--bakar)" /> {b.termina} zakazano</span>
+                  <span><Tacka boja="var(--bakar-ivica)" /> {brojeva(b.podsjetnika, "podsjetnik", "podsjetnika", "podsjetnika")}</span>
+                </>
+              ) : (
+                "slobodno"
+              )}
+            </span>
+            <span style={{ display: "flex", height: 6, borderRadius: 3, background: "var(--razdjelnik)", overflow: "hidden" }}>
+              <span style={{ width: `${(b.termina / max) * 100}%`, background: "var(--bakar)" }} />
+              <span style={{ width: `${(b.podsjetnika / max) * 100}%`, background: "var(--bakar-ivica)" }} />
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const Tacka = ({ boja }: { boja: string }) => (
+  <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 4, background: boja, marginRight: 2 }} />
+);
+
+/** Podsjetnik u Terminima: klijent treba doći oko tog dana. „Zakaži termin“ kad potvrdi. */
+function RedPodsjetnika({ p, danas }: { p: Poziv; danas: string }) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [zakazuje, setZakazuje] = useState(false);
+  const [datum, setDatum] = useState(p.rokDatum && p.rokDatum >= danas ? p.rokDatum : danas);
+  const [vrijeme, setVrijeme] = useState("");
+  const malo = { height: 36, padding: "0 12px", fontSize: 14 } as const;
+
+  async function zakazi() {
+    if (datum < danas) return toast("Taj datum je prošao. Odaberite današnji ili kasniji.");
+    try {
+      await zakaziTermin({ vozilo_id: p.vozilo_id, datum, vrijeme: vrijeme || null, opis: p.razlog, podsjetnik_id: p.id, danas });
+    } catch (e) {
+      return toast(String(e));
+    }
+    osvjezi();
+    toast(`Zakazano: ${p.ime} dolazi ${fmtDatum(datum)}${vrijeme ? ` u ${vrijeme}` : ""}.`);
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", background: "var(--bakar-bg-2)" }} data-podsjetnik>
+      <div style={{ display: "grid", gridTemplateColumns: KOLONE, gap: 18, alignItems: "center", minHeight: 58, padding: "9px 20px" }}>
+        <span className={s.kolona}>
+          <span style={{ fontFamily: "var(--font-naslov)", fontSize: 19, color: "var(--prigusen)" }}>
+            {p.poKm ? "≈ " : ""}
+            {fmtDatum(p.rokDatum!).slice(0, 6)}
+          </span>
+          <span className={s.sitno}>podsjetnik</span>
+        </span>
+        <span className={s.kolona}>
+          <button
+            onClick={() => navigate(`/klijent/${p.klijent_id}`)}
+            style={{ alignSelf: "flex-start", border: "none", background: "transparent", padding: 0, fontSize: 16, fontWeight: 600, color: "var(--tekst)", cursor: "pointer", textAlign: "left" }}
+          >
+            {p.ime}
+          </button>
+          <span style={{ fontSize: 15, color: "var(--tekst-2)" }}>{p.telefon}</span>
+        </span>
+        <button
+          onClick={() => navigate(`/vozilo/${p.vozilo_id}`)}
+          style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 5, border: "none", background: "transparent", padding: 0, cursor: "pointer", textAlign: "left", color: "var(--tekst)", fontSize: 15, minWidth: 0 }}
+        >
+          <span>{p.model}</span>
+          <Tablica reg={p.registracija} velicina="mala" />
+        </button>
+        <span className={s.kolona}>
+          <span style={{ fontSize: 15, fontWeight: 500 }}>{p.razlog}</span>
+          <span className={s.sitno}>
+            {p.rezultat ? labelaPoziva(p.rezultat, p.datumPoziva, p.terminDatum) : p.poKm ? "po procjeni kilometraže" : "još nije zakazano"}
+          </span>
+        </span>
+        <span style={{ display: "flex", justifyContent: "flex-end" }}>
+          {!zakazuje && (
+            <button className="dugme-sekundarno" style={malo} onClick={() => setZakazuje(true)}>
+              Zakaži termin
+            </button>
+          )}
+        </span>
+      </div>
+      {zakazuje && (
+        <div className={s.uplataTraka}>
+          <span style={{ fontSize: 14.5, color: "var(--prigusen)" }}>Kada dolazi?</span>
+          <input type="date" className="polje" style={{ width: 170, height: 40 }} value={datum} min={danas} aria-label="Datum termina" onChange={(e) => e.target.value && setDatum(e.target.value)} />
+          <input type="time" className="polje" style={{ width: 120, height: 40 }} value={vrijeme} aria-label="Vrijeme termina" onChange={(e) => setVrijeme(e.target.value)} />
+          <button className="dugme-primarno" style={{ height: 40, fontSize: 14.5 }} onClick={zakazi}>Zakaži</button>
+          <button className={s.odustani} onClick={() => setZakazuje(false)}>Odustani</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function RedTermina({
+  t,
+  danas,
+  kompaktno,
+  saDatumom,
+}: {
+  t: Termin;
+  danas: string;
+  kompaktno?: boolean;
+  /** Prvi stupac: datum (i vrijeme ispod) — u Terminima po mjesecima. */
+  saDatumom?: boolean;
+}) {
   const navigate = useNavigate();
   const toast = useToast();
   const [rezim, setRezim] = useState<"normalno" | "pomjeri" | "otkazi">("normalno");
@@ -132,9 +347,18 @@ export function RedTermina({ t, danas, kompaktno }: { t: Termin; danas: string; 
           opacity: dosao ? 0.5 : 1,
         }}
       >
-        <span style={{ fontFamily: "var(--font-naslov)", fontSize: 21, fontWeight: 500, color: t.vrijeme ? "var(--tekst)" : "var(--labela)" }}>
-          {t.vrijeme ?? (propusten ? fmtDatum(t.datum).slice(0, 6) : "—")}
-        </span>
+        {saDatumom ? (
+          <span className={s.kolona}>
+            <span style={{ fontFamily: "var(--font-naslov)", fontSize: 19, fontWeight: 500, color: propusten ? "var(--crveno)" : "var(--tekst)" }}>
+              {t.datum === danas ? "Danas" : t.datum === zaDana(1) ? "Sutra" : fmtDatum(t.datum).slice(0, 6)}
+            </span>
+            <span className={s.sitno}>{t.vrijeme ?? "bez vremena"}</span>
+          </span>
+        ) : (
+          <span style={{ fontFamily: "var(--font-naslov)", fontSize: 21, fontWeight: 500, color: t.vrijeme ? "var(--tekst)" : "var(--labela)" }}>
+            {t.vrijeme ?? (propusten ? fmtDatum(t.datum).slice(0, 6) : "—")}
+          </span>
+        )}
         <span className={s.kolona}>
           <button
             onClick={() => navigate(`/klijent/${t.klijent_id}`)}

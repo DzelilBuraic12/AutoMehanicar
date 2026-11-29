@@ -36,14 +36,14 @@ export function zaPolje(n: number, decimale?: number): string {
 }
 
 const DANI = ["Nedjelja", "Ponedjeljak", "Utorak", "Srijeda", "Četvrtak", "Petak", "Subota"];
-const MJESECI = ["januar", "februar", "mart", "april", "maj", "juni", "juli", "august", "septembar", "oktobar", "novembar", "decembar"];
+const mjeseci = ["januar", "februar", "mart", "april", "maj", "juni", "juli", "august", "septembar", "oktobar", "novembar", "decembar"];
 
 /** Date → "Srijeda, 25. novembar 2026." */
 export const fmtDugiDatum = (dt: Date) =>
-  `${DANI[dt.getDay()]}, ${dt.getDate()}. ${MJESECI[dt.getMonth()]} ${dt.getFullYear()}.`;
+  `${DANI[dt.getDay()]}, ${dt.getDate()}. ${mjeseci[dt.getMonth()]} ${dt.getFullYear()}.`;
 
 /** Date → "novembar 2026." */
-export const fmtMjesec = (dt: Date) => `${MJESECI[dt.getMonth()]} ${dt.getFullYear()}.`;
+export const fmtMjesec = (dt: Date) => `${mjeseci[dt.getMonth()]} ${dt.getFullYear()}.`;
 
 /** Broj faktura iz baze → "112/2026" */
 export const fmtBrojFakture = (broj: number, godina: number) => `${String(broj).padStart(3, "0")}/${godina}`;
@@ -77,6 +77,12 @@ export function mnozina(n: number, jedan: string, dvaDoCetiri: string, pet: stri
 }
 
 /** "2026-12-15" → "Utorak, 15. decembar" (bez godine ako je tekuća) */
+/** Nazivi mjeseci velikim početnim slovom (naslovi, tabele). */
+export const MJESECI = ["Januar", "Februar", "Mart", "April", "Maj", "Juni", "Juli", "August", "Septembar", "Oktobar", "Novembar", "Decembar"];
+
+/** "2027-01" → "Januar 2027" */
+export const fmtMjesecGodina = (m: string) => `${MJESECI[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+
 export function fmtDan(iso: string): string {
   const d = new Date(iso + "T00:00:00");
   const s = fmtDugiDatum(d);

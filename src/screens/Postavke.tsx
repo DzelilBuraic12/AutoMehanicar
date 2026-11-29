@@ -6,7 +6,6 @@ import {
   ciframaKoda,
   noviKodOporavka,
   sacuvajPostavke,
-  ucitajPostavke,
   usePostavke,
   type Firma,
   type VelicinaSlova,
@@ -19,12 +18,12 @@ import {
   OPIS_KOPIJE,
   provjeriLozinku,
   stampajStranicu,
-  vratiKopiju,
   zadaniFolderKopija,
   type Kopija,
   type Stampac,
 } from "../data/sistem";
-import { sljedeciBrojFakture, zamrzniPodatkeNaFakturama } from "../data/upiti";
+import { vratiPodatkeIzKopije } from "../data/kopije";
+import { sljedeciBrojFakture } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { isoDatum } from "../lib/format";
 
@@ -190,7 +189,11 @@ function PodaciOServisu() {
   const p = usePostavke();
   const toast = useToast();
   const [f, setF] = useState<Firma>(p.firma);
-  useEffect(() => setF(p.firma), [p.firma]);
+  // Samo kad se podaci firme stvarno promijene (ne pri svakom ponovnom učitavanju postavki,
+  // inače bi se izgubilo ono što korisnik upravo kuca).
+  const sacuvana = JSON.stringify(p.firma);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setF(p.firma), [sacuvana]);
 
   // Čuva se kad korisnik izađe iz polja (ne na svaki pritisak tipke).
   async function sacuvaj() {
@@ -543,11 +546,13 @@ function kadaJe(vrijeme: string): string {
 function SekcijaKopija() {
   const p = usePostavke();
   const toast = useToast();
-  const { podaci: kopije = [] } = useUpit(listaKopija);
+  const { podaci: lista } = useUpit(listaKopija);
+  const kopije = lista?.glavne ?? [];
   const { podaci: zadaniFolder = "" } = useUpit(zadaniFolderKopija);
   const [radi, setRadi] = useState(false);
   const [vracanje, setVracanje] = useState<string | null>(null);
   const [mjesto, setMjesto] = useState<{ vrsta: "zadano" | "drugo"; putanja: string } | null>(null);
+  const zadnjaUsb = lista?.usb?.[0];
 
   const folder = p.folder_kopija || zadaniFolder;
   const zadnja = kopije[0];
@@ -555,9 +560,15 @@ function SekcijaKopija() {
   async function napraviSada() {
     setRadi(true);
     try {
-      await napraviKopiju("rucna");
+      const k = await napraviKopiju("rucna");
       osvjezi();
-      toast("Kopija je napravljena.");
+      toast(
+        k.usb === true
+          ? "Kopija je napravljena na računaru i na USB stiku."
+          : k.usb === false
+            ? "Kopija je napravljena na računaru. USB stik nije priključen."
+            : "Kopija je napravljena.",
+      );
     } catch (e) {
       toast(String(e));
     } finally {
@@ -569,16 +580,37 @@ function SekcijaKopija() {
     if (!vracanje) return;
     setRadi(true);
     try {
-      await vratiKopiju(vracanje);
-      // Starija kopija možda nema zapamćene podatke na fakturama.
-      await zamrzniPodatkeNaFakturama((await ucitajPostavke()).firma);
+      const iPostavke = await vratiPodatkeIzKopije(vracanje);
       setVracanje(null);
-      osvjezi();
-      toast("Podaci su vraćeni iz kopije.");
+      toast(iPostavke ? "Podaci i postavke su vraćeni iz kopije." : "Podaci su vraćeni iz kopije.");
     } catch (e) {
       toast(String(e));
     } finally {
       setRadi(false);
+    }
+  }
+
+  async function odaberiFajl() {
+    const izbor = await open({
+      title: "Odaberite kopiju (npr. sa USB stika)",
+      directory: false,
+      multiple: false,
+      defaultPath: p.folder_kopija_usb ?? undefined,
+      filters: [{ name: "Kopija servisne knjige", extensions: ["db"] }],
+    });
+    if (typeof izbor === "string") setVracanje(izbor);
+  }
+
+  async function odaberiUsb() {
+    const izbor = await open({ directory: true, title: "Odaberite folder na USB stiku" });
+    if (typeof izbor !== "string") return;
+    await sacuvajPostavke({ folder_kopija_usb: izbor });
+    try {
+      const k = await napraviKopiju("rucna");
+      osvjezi();
+      toast(k.usb ? "USB stik je podešen i kopija je napravljena na njemu." : "USB folder je sačuvan, ali kopija na njega nije uspjela.");
+    } catch (e) {
+      toast(String(e));
     }
   }
 
@@ -599,7 +631,7 @@ function SekcijaKopija() {
     <Sekcija naslov="Rezervna kopija">
       <Red naslov={`Zadnja kopija: ${zadnja ? kadaJe(zadnja.vrijeme) : "još nema"}`} opis={folder}>
         <div style={{ display: "flex", gap: 8, flex: "none" }}>
-          <DugmeIkona ikona="upload" onClick={() => setVracanje(kopije[0]?.putanja ?? null)} disabled={!kopije.length}>
+          <DugmeIkona ikona="upload" onClick={() => (kopije.length ? setVracanje(kopije[0].putanja) : odaberiFajl())}>
             Vrati iz kopije
           </DugmeIkona>
           <DugmeIkona ikona="download" primarno onClick={napraviSada} disabled={radi}>
@@ -611,6 +643,9 @@ function SekcijaKopija() {
       {vracanje && (
         <div style={{ ...panel, gap: 10 }}>
           <span style={{ fontSize: 15.5, fontWeight: 600 }}>Iz koje kopije da vratim podatke?</span>
+          {!kopije.some((k) => k.putanja === vracanje) && (
+            <RadioKartica izabrana naslov="Kopija iz drugog foldera" opis={vracanje} onClick={() => undefined} />
+          )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 330, overflow: "auto" }}>
             {kopije.map((k: Kopija) => (
               <RadioKartica
@@ -638,16 +673,48 @@ function SekcijaKopija() {
             <Ikona ime="alert" velicina={17} style={{ color: "var(--crveno)" }} />
             Sve što je upisano poslije te kopije biće izgubljeno. Prije vraćanja automatski se pravi kopija trenutnog stanja.
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className="dugme-primarno" style={{ background: "var(--crveno)" }} onClick={vrati} disabled={radi}>
               Vrati ovu kopiju
             </button>
+            <button className="dugme-sekundarno" onClick={odaberiFajl}>Druga kopija (npr. sa USB stika)…</button>
             <button className="dugme-sekundarno" onClick={() => setVracanje(null)}>Odustani</button>
           </div>
         </div>
       )}
 
-      <Red naslov="Gdje čuvati kopije" opis="Najsigurnije je na USB disku ili na internetu, ne samo na ovom računaru.">
+      <Red
+        naslov="Kopija i na USB stiku"
+        opis={
+          p.folder_kopija_usb
+            ? `${p.folder_kopija_usb} · ${lista?.usb_dostupan ? "priključen" : "nije priključen — kopija se pravi čim ga priključite"}${zadnjaUsb ? ` · zadnja ${kadaJe(zadnjaUsb.vrijeme)}` : ""}`
+            : "Nije podešeno. Ako se računar pokvari, podaci se vraćaju sa USB stika na novom računaru."
+        }
+      >
+        <div style={{ display: "flex", gap: 8, flex: "none" }}>
+          {p.folder_kopija_usb && (
+            <button
+              className="dugme-sekundarno"
+              style={{ height: 40, fontSize: 14.5 }}
+              onClick={async () => {
+                await sacuvajPostavke({ folder_kopija_usb: null });
+                toast("Kopije se više ne prave na USB stik.");
+              }}
+            >
+              Ukloni
+            </button>
+          )}
+          <DugmeIkona ikona="folder" onClick={odaberiUsb}>
+            {p.folder_kopija_usb ? "Promijeni…" : "Odaberi folder na USB-u…"}
+          </DugmeIkona>
+        </div>
+      </Red>
+      <span style={{ fontSize: 14, color: "var(--labela)", marginTop: -4 }}>
+        Kopija se pravi sama: pri pokretanju, pri zatvaranju i nakon izmjena (najviše jednom u 5 minuta). Čuva se zadnjih
+        20 kopija i po jedna za svaki dan unazad 60 dana. U kopiji su i Postavke (podaci firme, lozinka).
+      </span>
+
+      <Red naslov="Gdje čuvati kopije" opis="Glavni folder za kopije na ovom računaru.">
         {!mjesto && (
           <DugmeIkona
             ikona="folder"

@@ -95,11 +95,19 @@ async fn izvrsi(pool: &Pool<Sqlite>, folder: &PathBuf, cmd: &str, a: &Value) -> 
         "provjeri_lozinku" => Ok(json!(sistem::provjeri_lozinku(arg(a, "lozinka")?, arg(a, "hash")?))),
         "lista_stampaca" => ok(sistem::lista_stampaca().await),
         "zadani_folder_kopija" => Ok(json!(folder.to_string_lossy())),
-        "napravi_kopiju" => ok(sistem::napravi_kopiju_u(pool, folder, &arg::<String>(a, "vrsta")?).await),
-        "lista_kopija" => Ok(serde_json::to_value(sistem::kopije_u(folder)).unwrap()),
+        // U aplikaciji Rust čita postavke (i USB folder) iz postavke.json; ovdje ih šalje test.
+        "napravi_kopiju" => {
+            let usb: Option<String> = arg(a, "usb").unwrap_or_default();
+            let postavke = a.get("postavke").cloned();
+            ok(sistem::napravi_kopije(pool, folder, usb.as_deref().map(std::path::Path::new), &arg::<String>(a, "vrsta")?, postavke.as_ref()).await)
+        }
+        "lista_kopija" => {
+            let usb: Option<String> = arg(a, "usb").unwrap_or_default();
+            Ok(serde_json::to_value(sistem::lista_kopija_u(folder, usb.as_deref().map(std::path::Path::new))).unwrap())
+        }
         "vrati_kopiju" => {
             let p: String = arg(a, "putanja")?;
-            sistem::napravi_kopiju_u(pool, folder, "prije-vracanja").await?;
+            sistem::napravi_kopiju_sa_postavkama(pool, folder, "prije-vracanja", a.get("postavke")).await?;
             ok(sistem::vrati_kopiju_u(pool, &p).await)
         }
         // Kao na macOS-u: nema direktne štampe → aplikacija otvara prozor za štampu.

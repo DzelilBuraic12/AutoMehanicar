@@ -47,13 +47,22 @@ await spremanMost;
 // ── 3. Lažni Tauri sloj u browseru: store u memoriji, ostalo ide u most ──
 const store = new Map();
 const zoomPozivi = [];
+/** Šta vraća prozor za izbor foldera/fajla (null = folder za kopije). */
+let dijalog = null;
+/** Postavke koje Rust stavlja u kopiju (iz postavke.json) — bez onih vezanih za računar. */
+const postavkeZaKopiju = () =>
+  Object.fromEntries([...store].filter(([k]) => !["folder_kopija", "folder_kopija_usb", "stampac", "zapamcen_racunar"].includes(k)));
 async function tauriPoziv(cmd, args) {
   if (cmd === "plugin:store|load") return 1;
   if (cmd === "plugin:store|get") return [store.get(args.key) ?? null, store.has(args.key)];
   if (cmd === "plugin:store|set") return void store.set(args.key, args.value);
   if (cmd === "plugin:store|save") return null;
   if (cmd === "plugin:webview|set_webview_zoom") return void zoomPozivi.push(args.value);
-  if (cmd === "plugin:dialog|open") return join(IZLAZ, "kopije");
+  if (cmd === "plugin:dialog|open") return dijalog ?? join(IZLAZ, "kopije");
+  // U aplikaciji Rust sam čita USB folder i postavke iz postavke.json.
+  if (cmd === "napravi_kopiju" || cmd === "vrati_kopiju")
+    return pozoviMost(cmd, { ...args, usb: store.get("folder_kopija_usb") ?? null, postavke: postavkeZaKopiju() });
+  if (cmd === "lista_kopija") return pozoviMost(cmd, { usb: store.get("folder_kopija_usb") ?? null });
   if (cmd.startsWith("plugin:resources|")) return null;
   return pozoviMost(cmd, args);
 }
@@ -127,6 +136,7 @@ const isoLokalno = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStar
 const zaMjeseci = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() + n); return isoLokalno(d); };
 const zaDana = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return isoLokalno(d); };
 const fmtDat = (iso) => iso.split("-").reverse().join(".");
+const MJESECI_TEST = ["Januar", "Februar", "Mart", "April", "Maj", "Juni", "Juli", "August", "Septembar", "Oktobar", "Novembar", "Decembar"];
 
 // ── 5. Scenarij ──
 await idi("/");
@@ -377,11 +387,11 @@ await korak("Rezervna kopija: napravi, promijeni podatke, vrati iz kopije", asyn
   await dugme("Vrati iz kopije").click();
   await ocekuj(tekst("Iz koje kopije da vratim podatke?"), "lista kopija");
   await dugme("Vrati ovu kopiju").click();
-  await toast("Podaci su vraćeni iz kopije");
+  await toast("vraćeni iz kopije");
   const [r] = await pozoviMost("plugin:sql|select", { db: "sqlite:knjiga.db", query: "SELECT naziv FROM stavka WHERE sifra = '002'", values: [] });
   if (r.naziv === "POSLIJE KOPIJE") throw new Error("podaci nisu vraćeni");
   const kopije = await pozoviMost("lista_kopija", {});
-  if (!kopije.some((k) => k.vrsta === "prije-vracanja")) throw new Error("nema kopije prije vraćanja");
+  if (!kopije.glavne.some((k) => k.vrsta === "prije-vracanja")) throw new Error("nema kopije prije vraćanja");
 });
 
 await korak("Po mjesecima: tabela, ukupno za godinu, klik na mjesec filtrira servise", async () => {
@@ -428,7 +438,7 @@ await korak("Termini: primjer-termini, bedž, Danas dolaze na Pregledu", async (
 await korak("Termini: Novi termin (vozilo, datum, vrijeme, opis), pa Pomjeri i Otkaži", async () => {
   await dugme("Novi termin").click();
   await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
-  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await glavni().getByRole("button", { name: /VW Caddy/ }).first().click(); // izbor u formi (iznad liste termina)
   await ocekuj(tekst("Emir Hodžić · 061 234 567"), "izabrano vozilo");
   const za5 = new Date(); za5.setDate(za5.getDate() + 5);
   const iso = za5.toISOString().slice(0, 10);
@@ -436,7 +446,7 @@ await korak("Termini: Novi termin (vozilo, datum, vrijeme, opis), pa Pomjeri i O
   await glavni().getByLabel("Vrijeme").fill("09:30");
   await page.getByPlaceholder("npr. zamjena ulja, kočnice, gume").fill("Zamjena ulja");
   await snimi("15-novi-termin");
-  await dugme("Zakaži termin").click();
+  await dugme("Zakaži termin").first().click(); // forma je iznad liste (podsjetnici imaju isto dugme)
   await toast("Zakazano: Emir Hodžić dolazi");
   const red = glavni().locator("div", { hasText: "Zamjena ulja" }).filter({ has: page.getByRole("button", { name: "Pomjeri" }) }).last();
   await ocekuj(red.getByText("09:30"), "vrijeme termina");
@@ -706,6 +716,36 @@ await korak("Novi servis: datum podsjetnika po izboru + vlastiti podsjetnik", as
   await ocekuj(glavni().getByText(fmtDat(zaMjeseci(1))).first(), "datum vlastitog podsjetnika");
 });
 
+// ── Termini po mjesecima (podsjetnici iz servisa su i u Terminima) ──
+await korak("Termini: podsjetnik iz servisa je u Terminima, raspored po mjesecima, „Zakaži termin“", async () => {
+  await idi("/termini");
+  const mjesec = zaMjeseci(1).slice(0, 7);
+  const kartica = page.getByRole("button", { name: new RegExp(`^${MJESECI_TEST[Number(mjesec.slice(5)) - 1]} ${mjesec.slice(0, 4)}:`) });
+  const brojevi = async () => (await kartica.getAttribute("aria-label")).match(/(\d+) zakazano, (\d+) podsjetnika/).slice(1).map(Number);
+  // podsjetnici se učitaju malo poslije termina — sačekaj
+  for (let i = 0; i < 50 && (await brojevi())[1] < 1; i++) await page.waitForTimeout(100);
+  const [z0, p0] = await brojevi();
+  if (p0 < 1) throw new Error("vlastiti podsjetnik (korak 33) nije u Terminima za " + mjesec);
+  await ocekuj(page.getByLabel("Popunjenost po mjesecima"), "pregled 12 mjeseci");
+  await snimi("23-termini-po-mjesecima");
+  // klik na mjesec → samo taj mjesec
+  await kartica.click();
+  await ocekuj(tekst("Prikazan je samo"), "filter mjeseca");
+  const red = glavni().locator("[data-podsjetnik]", { hasText: "Zamjena kočionih diskova" });
+  await ocekuj(red, "red podsjetnika u mjesecu");
+  await ocekuj(red.getByText("podsjetnik"), "oznaka podsjetnik");
+  await red.getByRole("button", { name: "Zakaži termin" }).click();
+  await red.getByLabel("Vrijeme termina").fill("10:00");
+  await red.getByRole("button", { name: "Zakaži", exact: true }).click();
+  await toast("Zakazano: Emir Hodžić dolazi");
+  const [z1, p1] = await brojevi();
+  if (z1 !== z0 + 1 || p1 !== p0 - 1) throw new Error(`mjesec: prije ${z0}+${p0}, poslije ${z1}+${p1}`);
+  const termin = glavni().locator("div", { hasText: "Zamjena kočionih diskova" }).filter({ has: page.getByRole("button", { name: "Pomjeri" }) }).last();
+  await ocekuj(termin.getByText("10:00"), "zakazani termin u mjesecu");
+  if (await glavni().locator("[data-podsjetnik]", { hasText: "Zamjena kočionih diskova" }).count()) throw new Error("podsjetnik ostao pored termina");
+  await dugme("Prikaži sve mjesece").click();
+});
+
 // ── QA nalazi (izvještaj 29.11.2026) ──
 const exec = (query, values = []) => pozoviMost("plugin:sql|execute", { db: "sqlite:knjiga.db", query, values });
 /** Kao idi, ali sa ponovnim učitavanjem (kad je baza mijenjana mimo aplikacije); prijava lozinkom iz koraka 17. */
@@ -919,6 +959,73 @@ await korak("QA #14: kod za oporavak uklanja zaboravljenu lozinku", async () => 
   await dugme("Ukloni lozinku").click();
   await ocekuj(page.getByRole("heading", { name: "Postavke" }), "ušao bez lozinke");
   if (store.get("lozinka_hash") !== null) throw new Error("lozinka nije uklonjena");
+});
+
+// ── Kopije na HDD i USB, vraćanje na novom računaru ──
+const USB = join(IZLAZ, "usb", "Servisna knjiga");
+const fajlovi = async (f) => (await import("node:fs")).readdirSync(f).filter((x) => x.endsWith(".db"));
+
+await korak("Kopije: USB folder → svaka kopija na računaru i na USB stiku", async () => {
+  await idi("/postavke");
+  dijalog = USB;
+  await dugme("Odaberi folder na USB-u…").click();
+  await toast("USB stik je podešen i kopija je napravljena na njemu");
+  dijalog = null;
+  await ocekuj(tekst("priključen · zadnja danas u"), "status USB-a");
+  const prije = (await fajlovi(USB)).length;
+  await dugme("Napravi kopiju sada").click();
+  await toast("Kopija je napravljena na računaru i na USB stiku");
+  if ((await fajlovi(USB)).length !== prije + 1) throw new Error("kopija nije na USB-u");
+  const naUsb = (await fajlovi(USB)).sort().at(-1);
+  if (!(await fajlovi(join(IZLAZ, "kopije"))).includes(naUsb)) throw new Error("ista kopija nije i na računaru");
+  await snimi("21-kopije-usb");
+});
+
+await korak("Kopije: USB nije priključen → kopija samo na računaru, bez greške", async () => {
+  dijalog = "/nepostojeci-usb-disk/Servisna knjiga";
+  await dugme("Promijeni…").first().click();
+  await toast("kopija na njega nije uspjela");
+  await ocekuj(tekst("nije priključen — kopija se pravi čim ga priključite"), "status: nije priključen");
+  await dugme("Napravi kopiju sada").click();
+  await toast("USB stik nije priključen");
+  dijalog = USB;
+  await dugme("Promijeni…").first().click();
+  await toast("USB stik je podešen");
+  dijalog = null;
+});
+
+await korak("Kopije: automatska kopija nakon izmjene", async () => {
+  const prije = (await pozoviMost("lista_kopija", { usb: USB })).glavne[0].putanja;
+  await page.evaluate(() => (window.__RAZMAK_KOPIJE_MS = 0));
+  await glavni().getByLabel("Naziv servisa").fill("Autoservis Arnel");
+  await glavni().getByLabel("Naziv servisa").blur();
+  await toast("Podaci o servisu su sačuvani");
+  await page.waitForTimeout(4500);
+  await page.evaluate(() => delete window.__RAZMAK_KOPIJE_MS);
+  const l = await pozoviMost("lista_kopija", { usb: USB });
+  if (l.glavne[0].putanja === prije || l.glavne[0].vrsta !== "promjena") throw new Error("nema automatske kopije: " + JSON.stringify(l.glavne[0]));
+  if (l.usb[0].putanja.split("/").at(-1) !== l.glavne[0].putanja.split("/").at(-1)) throw new Error("automatska kopija nije na USB-u");
+  if (l.glavne.length > 20) throw new Error("čuva se više od 20 kopija istog dana: " + l.glavne.length);
+});
+
+await korak("Novi računar: prazna knjiga → „Vrati podatke iz kopije…“ sa USB-a (podaci i postavke)", async () => {
+  const usbKopija = join(USB, (await fajlovi(USB)).sort().at(-1));
+  const [{ n: klijenata }] = await sql("SELECT COUNT(*) AS n FROM klijent WHERE obrisan_at IS NULL");
+  // „novi računar“: bez klijenata i sa drugim podacima firme
+  await exec("UPDATE klijent SET obrisan_at = datetime('now')");
+  store.set("firma", { ...store.get("firma"), naziv: "Prazno" });
+  await idiSvjeze("/");
+  await ocekuj(tekst("Prelazite na novi računar?"), "ponuda za vraćanje na praznoj knjizi");
+  await snimi("22-prazna-knjiga-vrati");
+  dijalog = usbKopija;
+  await dugme("Vrati podatke iz kopije…").click();
+  await toast("Podaci i postavke su vraćeni iz kopije");
+  dijalog = null;
+  const [{ n }] = await sql("SELECT COUNT(*) AS n FROM klijent WHERE obrisan_at IS NULL");
+  if (n !== klijenata) throw new Error(`klijenata ${n}, a bilo ih je ${klijenata}`);
+  if (store.get("firma")?.naziv !== "Autoservis Arnel") throw new Error("postavke nisu vraćene: " + store.get("firma")?.naziv);
+  if (store.get("folder_kopija_usb") !== USB) throw new Error("USB folder ovog računara je pregažen");
+  if (await tekst("Prelazite na novi računar?").count()) throw new Error("ponuda ostala poslije vraćanja");
 });
 
 await korak("Nema grešaka u konzoli browsera", async () => {

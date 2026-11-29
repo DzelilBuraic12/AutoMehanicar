@@ -30,6 +30,8 @@ export type Postavke = {
   kod_oporavka_hash: string | null;
   /** Folder za rezervne kopije; null = Dokumenti/Servisna knjiga/Kopije. */
   folder_kopija: string | null;
+  /** Drugi folder za kopije (USB stik); null = samo glavni folder. */
+  folder_kopija_usb: string | null;
 };
 
 // ID broj i žiro račun iz prototipa su izmišljeni — u pravoj aplikaciji kreću prazni,
@@ -53,7 +55,20 @@ export const ZADANE_POSTAVKE: Postavke = {
   zapamcen_racunar: false,
   kod_oporavka_hash: null,
   folder_kopija: null,
+  folder_kopija_usb: null,
 };
+
+/** Postavke vezane za ovaj računar — ne preuzimaju se iz kopije (isto kao POSTAVKE_SAMO_OVDJE u Rustu). */
+const SAMO_OVAJ_RACUNAR: (keyof Postavke)[] = ["folder_kopija", "folder_kopija_usb", "stampac", "zapamcen_racunar"];
+
+/** Postavke iz rezervne kopije (npr. na novom računaru): podaci firme, lozinka, … */
+export async function primijeniPostavkeIzKopije(iz: Record<string, unknown>) {
+  const p: Partial<Postavke> = {};
+  for (const k of Object.keys(ZADANE_POSTAVKE) as (keyof Postavke)[]) {
+    if (k in iz && !SAMO_OVAJ_RACUNAR.includes(k)) (p as Record<string, unknown>)[k] = iz[k];
+  }
+  if (Object.keys(p).length) await sacuvajPostavke(p);
+}
 
 let store: Promise<Store> | null = null;
 const otvori = () => (store ??= load("postavke.json", { autoSave: true, defaults: {} }));

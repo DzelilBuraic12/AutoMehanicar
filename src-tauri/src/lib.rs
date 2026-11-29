@@ -221,6 +221,11 @@ pub fn run() {
                 .add_migrations(komande::DB_URL, migracije)
                 .build(),
         )
+        // Nova verzija: kopija baze prije nego što je frontend otvori (i migracije je nadograde).
+        .setup(|app| {
+            sistem::kopija_prije_azuriranja(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             komande::dodaj_klijenta,
             komande::sacuvaj_servis,

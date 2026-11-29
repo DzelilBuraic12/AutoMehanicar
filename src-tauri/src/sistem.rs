@@ -70,11 +70,17 @@ pub async fn lista_stampaca() -> Rezultat<Vec<Stampac>> {
 }
 
 // ───────────── Rezervne kopije ─────────────
-// Kopija = `VACUUM INTO` (konzistentna kopija cijele baze, i dok aplikacija radi).
-// Naziv: „Servisna knjiga 2026-11-28 08-12-05 pokretanje.db“. Čuva se zadnjih 30.
+// Kopija = `VACUUM INTO` (konzistentna kopija cijele baze, i dok aplikacija radi), plus tabela
+// `postavke_kopija` sa Postavkama (podaci firme, lozinka…), da se na novom računaru vrati sve.
+// Naziv: „Servisna knjiga 2026-11-28 08-12-05 pokretanje.db“.
+// Ista kopija ide i u drugi folder (USB stik) ako je podešen i priključen.
+// Čuva se zadnjih CUVAJ_ZADNJIH, a od starijih po jedna (najnovija) za svaki dan unazad CUVAJ_DANA dana.
 
 pub const PREFIKS: &str = "Servisna knjiga ";
-const CUVAJ_KOPIJA: usize = 30;
+const CUVAJ_ZADNJIH: usize = 20;
+const CUVAJ_DANA: i64 = 60;
+/// Postavke koje se ne prenose na drugi računar (putanje, štampač, „zapamćen računar“).
+const POSTAVKE_SAMO_OVDJE: [&str; 4] = ["folder_kopija", "folder_kopija_usb", "stampac", "zapamcen_racunar"];
 const TABELE: [&str; 9] = ["klijent", "vozilo", "faktura", "servis", "stavka", "servis_stavka", "uplata", "podsjetnik", "termin"];
 
 #[derive(Serialize, Debug, Clone)]
@@ -82,8 +88,24 @@ pub struct Kopija {
     pub putanja: String,
     /// "2026-11-28 08:12"
     pub vrijeme: String,
-    /// pokretanje | zatvaranje | rucna | prije-vracanja
+    /// pokretanje | zatvaranje | rucna | promjena | prije-vracanja | prije-azuriranja
     pub vrsta: String,
+}
+
+#[derive(Serialize, Debug)]
+pub struct NapravljenaKopija {
+    #[serde(flatten)]
+    pub kopija: Kopija,
+    /// None = drugi folder (USB) nije podešen; Some(false) = nije priključen / nije uspjelo.
+    pub usb: Option<bool>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct ListaKopija {
+    pub glavne: Vec<Kopija>,
+    /// None = drugi folder nije podešen.
+    pub usb: Option<Vec<Kopija>>,
+    pub usb_dostupan: bool,
 }
 
 /// Zadani folder: Dokumenti/Servisna knjiga/Kopije
@@ -106,12 +128,42 @@ fn folder_kopija(app: &AppHandle) -> Rezultat<PathBuf> {
     }
 }
 
+/// Drugi folder za kopije (USB stik) iz postavki (`folder_kopija_usb`).
+fn folder_usb(app: &AppHandle) -> Option<PathBuf> {
+    app.store("postavke.json")
+        .ok()
+        .and_then(|s| s.get("folder_kopija_usb"))
+        .and_then(|v| v.as_str().map(PathBuf::from))
+        .filter(|p| !p.as_os_str().is_empty())
+}
+
+/// Postavke iz postavke.json koje idu u kopiju (bez onih vezanih za ovaj računar).
+fn postavke_za_kopiju(app: &AppHandle) -> Option<serde_json::Value> {
+    let s = app.store("postavke.json").ok()?;
+    let mut m = serde_json::Map::new();
+    for (k, v) in s.entries() {
+        if !POSTAVKE_SAMO_OVDJE.contains(&k.as_str()) {
+            m.insert(k, v);
+        }
+    }
+    Some(serde_json::Value::Object(m))
+}
+
 #[tauri::command]
 pub fn zadani_folder_kopija(app: AppHandle) -> Rezultat<String> {
     Ok(zadani_folder(&app)?.to_string_lossy().into_owned())
 }
 
 pub async fn napravi_kopiju_u(pool: &Pool<Sqlite>, folder: &Path, vrsta: &str) -> Rezultat<Kopija> {
+    napravi_kopiju_sa_postavkama(pool, folder, vrsta, None).await
+}
+
+pub async fn napravi_kopiju_sa_postavkama(
+    pool: &Pool<Sqlite>,
+    folder: &Path,
+    vrsta: &str,
+    postavke: Option<&serde_json::Value>,
+) -> Rezultat<Kopija> {
     std::fs::create_dir_all(folder).map_err(|e| format!("Folder za kopije nije dostupan ({}): {e}", folder.display()))?;
     let vrijeme: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%d %H-%M-%S', 'now', 'localtime')")
         .fetch_one(pool)
@@ -128,6 +180,9 @@ pub async fn napravi_kopiju_u(pool: &Pool<Sqlite>, folder: &Path, vrsta: &str) -
         .execute(pool)
         .await
         .map_err(|e| format!("Kopija nije napravljena: {e}"))?;
+    if let Some(serde_json::Value::Object(m)) = postavke {
+        upisi_postavke_u_kopiju(&putanja, m).await?;
+    }
     ocisti_stare(folder);
     procitaj_kopiju(&putanja).ok_or_else(|| "Kopija nije napravljena.".into())
 }
@@ -155,15 +210,81 @@ pub fn kopije_u(folder: &Path) -> Vec<Kopija> {
     v
 }
 
+async fn upisi_postavke_u_kopiju(putanja: &Path, m: &serde_json::Map<String, serde_json::Value>) -> Rezultat<()> {
+    use sqlx::sqlite::SqliteConnectOptions;
+    use sqlx::{ConnectOptions, Connection};
+    let mut c = SqliteConnectOptions::new().filename(putanja).connect().await.map_err(|e| e.to_string())?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS postavke_kopija (kljuc TEXT PRIMARY KEY, vrijednost TEXT NOT NULL)")
+        .execute(&mut c)
+        .await
+        .map_err(|e| e.to_string())?;
+    for (k, v) in m {
+        sqlx::query("INSERT OR REPLACE INTO postavke_kopija (kljuc, vrijednost) VALUES (?, ?)")
+            .bind(k)
+            .bind(v.to_string())
+            .execute(&mut c)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    c.close().await.map_err(|e| e.to_string())
+}
+
+/// Ista kopija i u drugi folder (USB). false = folder nije dostupan (stik nije priključen).
+pub fn kopiraj_u_drugi_folder(k: &Kopija, folder: &Path) -> bool {
+    let Some(ime) = Path::new(&k.putanja).file_name() else { return false };
+    let ok = std::fs::create_dir_all(folder).is_ok() && std::fs::copy(&k.putanja, folder.join(ime)).is_ok();
+    if ok {
+        ocisti_stare(folder);
+    }
+    ok
+}
+
+/// Kopija u glavni folder + u drugi (USB) ako je podešen.
+pub async fn napravi_kopije(
+    pool: &Pool<Sqlite>,
+    folder: &Path,
+    usb: Option<&Path>,
+    vrsta: &str,
+    postavke: Option<&serde_json::Value>,
+) -> Rezultat<NapravljenaKopija> {
+    let kopija = napravi_kopiju_sa_postavkama(pool, folder, vrsta, postavke).await?;
+    let usb = usb.map(|u| kopiraj_u_drugi_folder(&kopija, u));
+    Ok(NapravljenaKopija { kopija, usb })
+}
+
+/// Broj dana od 1970-01-01 za "YYYY-MM-DD" (za čuvanje po danima).
+fn dan_broj(datum: &str) -> Option<i64> {
+    let y: i64 = datum.get(0..4)?.parse().ok()?;
+    let m: i64 = datum.get(5..7)?.parse().ok()?;
+    let d: i64 = datum.get(8..10)?.parse().ok()?;
+    let (y, m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * m + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146_097 + doe - 719_468)
+}
+
+/// Čuva zadnjih CUVAJ_ZADNJIH kopija, a od starijih najnoviju za svaki dan unazad CUVAJ_DANA dana.
 fn ocisti_stare(folder: &Path) {
-    for k in kopije_u(folder).into_iter().skip(CUVAJ_KOPIJA) {
-        let _ = std::fs::remove_file(&k.putanja);
+    let kopije = kopije_u(folder); // najnovije prve
+    let Some(najnovija) = kopije.first().and_then(|k| dan_broj(&k.vrijeme)) else { return };
+    let mut dani = std::collections::HashSet::new();
+    for (i, k) in kopije.iter().enumerate() {
+        let dan = dan_broj(&k.vrijeme).unwrap_or(i64::MIN);
+        let cuvaj = i < CUVAJ_ZADNJIH || (najnovija - dan <= CUVAJ_DANA && dani.insert(dan));
+        if i < CUVAJ_ZADNJIH {
+            dani.insert(dan);
+        }
+        if !cuvaj {
+            let _ = std::fs::remove_file(&k.putanja);
+        }
     }
 }
 
 /// Vraća podatke iz kopije u otvorenu bazu: sve tabele se zamijene u jednoj transakciji.
 /// Kopiraju se samo kolone koje postoje u obje baze (kopija može biti iz starije verzije).
-pub async fn vrati_kopiju_u(pool: &Pool<Sqlite>, putanja: &str) -> Rezultat<()> {
+pub async fn vrati_kopiju_u(pool: &Pool<Sqlite>, putanja: &str) -> Rezultat<Option<serde_json::Value>> {
     let mut c = pool.acquire().await.map_err(|e| e.to_string())?;
     sqlx::query("ATTACH DATABASE ? AS kopija")
         .bind(putanja)
@@ -171,7 +292,7 @@ pub async fn vrati_kopiju_u(pool: &Pool<Sqlite>, putanja: &str) -> Rezultat<()> 
         .await
         .map_err(|e| format!("Kopija se ne može otvoriti: {e}"))?;
 
-    let rez: Rezultat<()> = async {
+    let rez: Rezultat<Option<serde_json::Value>> = async {
         let ima: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM kopija.sqlite_master WHERE type = 'table' AND name = 'klijent'")
             .fetch_one(&mut *c)
             .await
@@ -200,7 +321,25 @@ pub async fn vrati_kopiju_u(pool: &Pool<Sqlite>, putanja: &str) -> Rezultat<()> 
             }
         }
         sqlx::query("COMMIT").execute(&mut *c).await.map_err(|e| e.to_string())?;
-        Ok(())
+        // Postavke iz kopije (starije kopije ih nemaju).
+        let ima_postavke: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM kopija.sqlite_master WHERE type = 'table' AND name = 'postavke_kopija'",
+        )
+        .fetch_one(&mut *c)
+        .await
+        .map_err(|e| e.to_string())?;
+        if ima_postavke == 0 {
+            return Ok(None);
+        }
+        let redovi: Vec<(String, String)> = sqlx::query_as("SELECT kljuc, vrijednost FROM kopija.postavke_kopija")
+            .fetch_all(&mut *c)
+            .await
+            .map_err(|e| e.to_string())?;
+        let m: serde_json::Map<String, serde_json::Value> = redovi
+            .into_iter()
+            .filter_map(|(k, v)| serde_json::from_str(&v).ok().map(|v| (k, v)))
+            .collect();
+        Ok(Some(serde_json::Value::Object(m)))
     }
     .await;
 
@@ -212,26 +351,74 @@ pub async fn vrati_kopiju_u(pool: &Pool<Sqlite>, putanja: &str) -> Rezultat<()> 
 }
 
 #[tauri::command]
-pub async fn napravi_kopiju(app: AppHandle, vrsta: String) -> Rezultat<Kopija> {
+pub async fn napravi_kopiju(app: AppHandle, vrsta: String) -> Rezultat<NapravljenaKopija> {
     let pool = bazen(&app).await?;
-    napravi_kopiju_u(&pool, &folder_kopija(&app)?, &vrsta).await
+    let usb = folder_usb(&app);
+    napravi_kopije(&pool, &folder_kopija(&app)?, usb.as_deref(), &vrsta, postavke_za_kopiju(&app).as_ref()).await
+}
+
+pub fn lista_kopija_u(folder: &Path, usb: Option<&Path>) -> ListaKopija {
+    ListaKopija {
+        glavne: kopije_u(folder),
+        usb: usb.map(kopije_u),
+        usb_dostupan: usb.is_some_and(|u| u.is_dir()),
+    }
 }
 
 #[tauri::command]
-pub fn lista_kopija(app: AppHandle) -> Rezultat<Vec<Kopija>> {
-    Ok(kopije_u(&folder_kopija(&app)?))
+pub fn lista_kopija(app: AppHandle) -> Rezultat<ListaKopija> {
+    let usb = folder_usb(&app);
+    Ok(lista_kopija_u(&folder_kopija(&app)?, usb.as_deref()))
 }
 
-/// Prije vraćanja automatski se pravi kopija trenutnog stanja.
+/// Vraća podatke iz kopije (iz foldera za kopije, sa USB stika ili bilo kojeg fajla). Prije
+/// vraćanja automatski se pravi kopija trenutnog stanja. Vraća Postavke iz kopije (ako ih ima).
 #[tauri::command]
-pub async fn vrati_kopiju(app: AppHandle, putanja: String) -> Rezultat<()> {
+pub async fn vrati_kopiju(app: AppHandle, putanja: String) -> Rezultat<Option<serde_json::Value>> {
     let pool = bazen(&app).await?;
     let folder = folder_kopija(&app)?;
-    if !Path::new(&putanja).starts_with(&folder) {
-        return Err("Kopija nije iz foldera za kopije.".into());
-    }
-    napravi_kopiju_u(&pool, &folder, "prije-vracanja").await?;
+    napravi_kopiju_sa_postavkama(&pool, &folder, "prije-vracanja", postavke_za_kopiju(&app).as_ref()).await?;
     vrati_kopiju_u(&pool, &putanja).await
+}
+
+/// Prije prvog pokretanja nove verzije (prije migracija baze): kopija postojeće baze.
+/// Poziva se iz lib.rs (setup), prije nego frontend otvori bazu.
+pub fn kopija_prije_azuriranja(app: &AppHandle) {
+    let verzija = app.package_info().version.to_string();
+    let Ok(store) = app.store("postavke.json") else { return };
+    let prethodna = store.get("verzija_aplikacije").and_then(|v| v.as_str().map(String::from));
+    if prethodna.as_deref() == Some(verzija.as_str()) {
+        return;
+    }
+    let baza = app.path().app_config_dir().map(|d| d.join("knjiga.db"));
+    if let (Ok(baza), Ok(folder)) = (baza, folder_kopija(app)) {
+        if baza.exists() {
+            let usb = folder_usb(app);
+            let postavke = postavke_za_kopiju(app);
+            let rez = tauri::async_runtime::block_on(kopija_fajla_baze(&baza, &folder, usb.as_deref(), postavke.as_ref()));
+            if let Err(e) = rez {
+                eprintln!("Kopija prije ažuriranja nije napravljena: {e}");
+                return; // pokušaće se opet pri sljedećem pokretanju
+            }
+        }
+    }
+    store.set("verzija_aplikacije", serde_json::json!(verzija));
+    let _ = store.save();
+}
+
+/// Kopija baze iz fajla (baza još nije otvorena u aplikaciji).
+pub async fn kopija_fajla_baze(
+    baza: &Path,
+    folder: &Path,
+    usb: Option<&Path>,
+    postavke: Option<&serde_json::Value>,
+) -> Rezultat<NapravljenaKopija> {
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    let opts = SqliteConnectOptions::new().filename(baza).create_if_missing(false);
+    let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.map_err(|e| e.to_string())?;
+    let rez = napravi_kopije(&pool, folder, usb, "prije-azuriranja", postavke).await;
+    pool.close().await;
+    rez
 }
 
 /// Automatska kopija pri zatvaranju prozora (poziva se iz lib.rs). Greške se samo ispisuju.
@@ -240,7 +427,8 @@ pub fn kopija_pri_zatvaranju(app: &AppHandle) {
     tauri::async_runtime::block_on(async move {
         let rez = async {
             let pool = bazen(&app).await?;
-            napravi_kopiju_u(&pool, &folder_kopija(&app)?, "zatvaranje").await
+            let usb = folder_usb(&app);
+            napravi_kopije(&pool, &folder_kopija(&app)?, usb.as_deref(), "zatvaranje", postavke_za_kopiju(&app).as_ref()).await
         }
         .await;
         if let Err(e) = rez {
@@ -311,20 +499,99 @@ mod testovi {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn prazne_kopije(folder: &Path, imena: &[String]) {
+        std::fs::create_dir_all(folder).unwrap();
+        for i in imena {
+            std::fs::write(folder.join(i), b"").unwrap();
+        }
+    }
+
     #[tokio::test]
-    async fn cuva_se_zadnjih_30() {
+    async fn cuva_zadnjih_20_i_jednu_dnevno_60_dana() {
         let dir = privremeni_folder("ciscenje");
         let pool = baza_u(&dir).await;
         let kopije = dir.join("Kopije");
-        std::fs::create_dir_all(&kopije).unwrap();
-        for i in 0..35 {
-            std::fs::write(kopije.join(format!("{PREFIKS}2026-01-{:02} 08-00-00 pokretanje.db", i % 28 + 1)), b"").unwrap();
-            std::fs::write(kopije.join(format!("{PREFIKS}2025-12-{:02} 08-00-{:02} zatvaranje.db", i % 28 + 1, i)), b"").unwrap();
+        let mut imena = Vec::new();
+        // 30 dana u oktobru i novembru 2026, po 3 kopije dnevno (+ jedna stara iz 2025)
+        for dan in 0..30 {
+            let (m, d) = if dan < 15 { (10, dan + 1) } else { (11, dan - 14) };
+            for sat in [8, 12, 17] {
+                imena.push(format!("{PREFIKS}2026-{m:02}-{d:02} {sat:02}-00-00 promjena.db"));
+            }
         }
-        napravi_kopiju_u(&pool, &kopije, "rucna").await.unwrap();
+        imena.push(format!("{PREFIKS}2025-01-05 08-00-00 zatvaranje.db"));
+        prazne_kopije(&kopije, &imena);
+        ocisti_stare(&kopije);
         let ostale = kopije_u(&kopije);
-        assert_eq!(ostale.len(), 30);
-        assert_eq!(ostale[0].vrsta, "rucna", "najnovija je upravo napravljena");
+        // 20 najnovijih (≈7 dana) + po jedna za svaki od preostalih 23 dana; stara iz 2025 obrisana
+        let dani: std::collections::HashSet<&str> = ostale.iter().map(|k| &k.vrijeme[..10]).collect();
+        assert_eq!(dani.len(), 30, "svaki dan ima bar jednu kopiju");
+        assert_eq!(ostale.len(), 20 + 23);
+        assert!(ostale.iter().all(|k| !k.vrijeme.starts_with("2025")));
+        // napravljena kopija je najnovija
+        napravi_kopiju_u(&pool, &kopije, "rucna").await.unwrap();
+        assert_eq!(kopije_u(&kopije)[0].vrsta, "rucna");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dan_broj_racuna_razliku_dana() {
+        assert_eq!(dan_broj("1970-01-01"), Some(0));
+        assert_eq!(dan_broj("2026-03-01").unwrap() - dan_broj("2026-02-28").unwrap(), 1);
+        assert_eq!(dan_broj("2024-03-01").unwrap() - dan_broj("2024-02-28").unwrap(), 2);
+        assert_eq!(dan_broj("2027-01-01").unwrap() - dan_broj("2026-01-01").unwrap(), 365);
+    }
+
+    #[tokio::test]
+    async fn kopija_na_usb_i_postavke_za_novi_racunar() {
+        let dir = privremeni_folder("usb");
+        let pool = baza_u(&dir).await;
+        sqlx::query("INSERT INTO klijent (ime) VALUES ('Emir')").execute(&pool).await.unwrap();
+        let hdd = dir.join("Kopije");
+        let usb = dir.join("USB").join("Servisna knjiga");
+        let postavke = serde_json::json!({ "firma": { "naziv": "Autoservis Arnel", "ziro": "1342" }, "dana_prije": 10 });
+
+        let k = napravi_kopije(&pool, &hdd, Some(&usb), "promjena", Some(&postavke)).await.unwrap();
+        assert_eq!(k.usb, Some(true));
+        assert_eq!(kopije_u(&usb).len(), 1);
+        let lista = lista_kopija_u(&hdd, Some(&usb));
+        assert!(lista.usb_dostupan && lista.glavne.len() == 1);
+
+        // „USB nije priključen“: folder na nepostojećem disku → kopija samo na HDD
+        let nema = Path::new("/nepostojeci-disk-xyz/Kopije");
+        let k2 = napravi_kopije(&pool, &hdd, Some(nema), "promjena", None).await.unwrap();
+        assert_eq!(k2.usb, Some(false));
+        assert!(!lista_kopija_u(&hdd, Some(nema)).usb_dostupan);
+
+        // novi računar: prazna baza, vrati sa USB-a → podaci i postavke
+        let novi = privremeni_folder("novi-racunar");
+        let pool2 = baza_u(&novi).await;
+        let usb_kopija = &kopije_u(&usb)[0].putanja;
+        let p = vrati_kopiju_u(&pool2, usb_kopija).await.unwrap().expect("postavke u kopiji");
+        assert_eq!(p["firma"]["naziv"], "Autoservis Arnel");
+        assert_eq!(p["dana_prije"], 10);
+        let ime: String = sqlx::query_scalar("SELECT ime FROM klijent").fetch_one(&pool2).await.unwrap();
+        assert_eq!(ime, "Emir");
+        // kopija bez postavki (starija verzija) → None
+        assert!(vrati_kopiju_u(&pool2, &k2.kopija.putanja).await.unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&novi);
+    }
+
+    #[tokio::test]
+    async fn kopija_fajla_prije_azuriranja() {
+        let dir = privremeni_folder("azuriranje");
+        let pool = baza_u(&dir).await;
+        sqlx::query("INSERT INTO klijent (ime) VALUES ('Prije azuriranja')").execute(&pool).await.unwrap();
+        pool.close().await;
+        let k = kopija_fajla_baze(&dir.join("knjiga.db"), &dir.join("Kopije"), None, None).await.unwrap();
+        assert_eq!(k.kopija.vrsta, "prije-azuriranja");
+        let novi = privremeni_folder("azuriranje-provjera");
+        let pool2 = baza_u(&novi).await;
+        vrati_kopiju_u(&pool2, &k.kopija.putanja).await.unwrap();
+        let ime: String = sqlx::query_scalar("SELECT ime FROM klijent").fetch_one(&pool2).await.unwrap();
+        assert_eq!(ime, "Prije azuriranja");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&novi);
     }
 }

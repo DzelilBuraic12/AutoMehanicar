@@ -72,5 +72,12 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
 - Dug = neplaćena/djelimična faktura ili servis bez fakture „plaća kasnije“/„djelimično“, minus uplate.
 - Brisanje klijenta/vozila/stavke je „soft delete“ — historija ostaje. Klijent/vozilo sa dugom se ne
   briše; zakazani termini se otkazuju. Vozilo može promijeniti vlasnika (knjiga ide sa vozilom).
+- Termini: zakazani termini i podsjetnici (rok danas ili kasnije, još nezakazani) po mjesecima, sa
+  pregledom popunjenosti narednih 12 mjeseci; „Zakaži termin“ pretvara podsjetnik u termin.
 - Poziv „Dolazi“ važi dok termin ne prođe (bez termina 14 dana); otkazan termin vraća klijenta na zvanje.
 - Lozinka: pri postavljanju se dobije kod za oporavak („Zaboravili ste lozinku?“ na prijavi).
+- Rezervne kopije: pri pokretanju, pri zatvaranju i nakon izmjena (najviše jednom u 5 min), u glavni
+  folder i u drugi folder (USB stik) ako je priključen. Čuva se zadnjih 20 + po jedna dnevno 60 dana.
+  Kopija nosi i Postavke; „Vrati iz kopije“ radi i sa USB-a (novi računar: Pregled to nudi sam).
+- Nova verzija aplikacije: prije nadogradnje baze automatski se pravi kopija („prije-azuriranja“).
+  Baza je u `%APPDATA%\ba.arnel.servisna-knjiga\knjiga.db` — reinstalacija je ne dira.

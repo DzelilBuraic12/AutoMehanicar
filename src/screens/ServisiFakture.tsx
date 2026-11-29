@@ -25,6 +25,8 @@ export function ServisiFakture() {
   /** Filter „Svi servisi“ na jedan mjesec (dolazi iz taba „Po mjesecima“): "2026-11". */
   const mjesec = params.get("mjesec");
   const prikazaniServisi = mjesec ? servisi.filter((x) => x.datum.startsWith(mjesec)) : servisi;
+  /** Dugačke liste (godine rada) se prikazuju po KORAK redova — da se ekran otvara odmah. */
+  const [koliko, setKoliko] = useState(KORAK);
 
   const fakture = servisi.filter((x) => x.faktura_id);
   const dugovi = servisi.filter((x) => x.ostatak > 0.005);
@@ -80,7 +82,7 @@ export function ServisiFakture() {
             <span className={s.desno}>Iznos KM</span>
             <span>Faktura</span>
           </div>
-          {prikazaniServisi.map((x) => (
+          {prikazaniServisi.slice(0, mjesec ? undefined : koliko).map((x) => (
             <button
               key={x.id}
               className={s.tr}
@@ -102,6 +104,7 @@ export function ServisiFakture() {
             </button>
           ))}
           {servisi.length === 0 && <div className={s.prazno}>Još nema upisanih servisa.</div>}
+          {!mjesec && <JosRedova ukupno={prikazaniServisi.length} prikazano={koliko} onJos={() => setKoliko(koliko + KORAK)} />}
         </div>
       )}
 
@@ -119,7 +122,7 @@ export function ServisiFakture() {
             <span className={s.desno}>Iznos KM</span>
             <span>Status</span>
           </div>
-          {filtrirane.map((f) => {
+          {filtrirane.slice(0, koliko).map((f) => {
             const st = STATUS_FAKTURE[f.f_status!];
             return (
               <button
@@ -129,7 +132,7 @@ export function ServisiFakture() {
                 onClick={() => navigate(`/faktura/${f.faktura_id}`)}
               >
                 <span className={s.jako}>{fmtBrojFakture(f.f_broj!, f.f_godina!)}</span>
-                <span className={s.sporedno}>{fmtDatum(f.datum)}</span>
+                <span className={s.sporedno}>{fmtDatum(f.f_datum ?? f.datum)}</span>
                 <span style={{ fontWeight: 500 }}>{f.ime}</span>
                 <span><Tablica reg={f.registracija} velicina="mala" /></span>
                 <span className={`${s.desno} ${s.jako}`}>{fmtKM(f.iznos)}</span>
@@ -145,6 +148,7 @@ export function ServisiFakture() {
               </button>
             );
           })}
+          <JosRedova ukupno={filtrirane.length} prikazano={koliko} onJos={() => setKoliko(koliko + KORAK)} />
           {filtrirane.length === 0 && <div className={s.prazno}>Ovdje nema nijedne fakture.</div>}
         </div>
       )}
@@ -325,4 +329,18 @@ function opisPlacanja(r: ServisURedu): string {
     return `djelimično, ${nacin.toLowerCase()}`;
   }
   return r.uplaceno > 0.005 ? "djelimično plaćeno" : "plaća kasnije";
+}
+
+const KORAK = 200;
+
+function JosRedova({ ukupno, prikazano, onJos }: { ukupno: number; prikazano: number; onJos: () => void }) {
+  if (ukupno <= prikazano) return null;
+  return (
+    <div className={s.prazno} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, padding: "14px 20px" }}>
+      <span>Prikazano {prikazano} od {ukupno}.</span>
+      <button className="dugme-sekundarno" style={{ height: 36, fontSize: 14.5 }} onClick={onJos}>
+        Prikaži još {Math.min(KORAK, ukupno - prikazano)}
+      </button>
+    </div>
+  );
 }
