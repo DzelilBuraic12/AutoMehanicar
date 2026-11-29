@@ -89,7 +89,8 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
 - Lozinka: pri postavljanju se dobije kod za oporavak („Zaboravili ste lozinku?“ na prijavi).
 - Rezervne kopije: pri pokretanju, pri zatvaranju i nakon izmjena (najviše jednom u 5 min), u glavni
   folder i u drugi folder (USB stik) ako je priključen. Čuva se zadnjih 20 + po jedna dnevno 60 dana
-  + po jedna mjesečna zauvijek.
+  + po jedna mjesečna zauvijek. Ako stik nije bio priključen, kopija se na njega napravi sama čim se
+  priključi (provjera svake minute); Pregled upozorava kad stik nije dobio kopiju 3+ dana.
 - Historija: ništa se ne briše trajno. „Servisi i fakture“ ima izbor godine i pretragu (broj fakture
   „113/2026“, ime, registracija, opis, datum), pa se i za nekoliko godina nađe svaka stara faktura.
   Servis pamti vlasnika u trenutku servisa (migracija v6): kad se vozilo proda, stari servisi ostaju

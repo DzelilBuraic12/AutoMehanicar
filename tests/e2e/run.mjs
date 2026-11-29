@@ -2,7 +2,7 @@
 // Windowsu) + pravi Rust kod i SQLite preko „mosta“ (src-tauri/examples/most.rs).
 // Pokretanje:  npm run test:e2e      (snimci ekrana → tests/e2e/rezultati/)
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import readline from "node:readline";
@@ -997,7 +997,7 @@ await korak("Kopije: USB nije priključen → kopija samo na računaru, bez gre�
   dijalog = "/nepostojeci-usb-disk/Servisna knjiga";
   await dugme("Promijeni…").first().click();
   await toast("kopija na njega nije uspjela");
-  await ocekuj(tekst("nije priključen — kopija se pravi čim ga priključite"), "status: nije priključen");
+  await ocekuj(tekst("nije priključen — kopija se napravi sama čim ga priključite"), "status: nije priključen");
   await dugme("Napravi kopiju sada").click();
   await toast("USB stik nije priključen");
   dijalog = USB;
@@ -1018,6 +1018,34 @@ await korak("Kopije: automatska kopija nakon izmjene", async () => {
   if (l.glavne[0].putanja === prije || l.glavne[0].vrsta !== "promjena") throw new Error("nema automatske kopije: " + JSON.stringify(l.glavne[0]));
   if (l.usb[0].putanja.split("/").at(-1) !== l.glavne[0].putanja.split("/").at(-1)) throw new Error("automatska kopija nije na USB-u");
   if (l.glavne.length > 20) throw new Error("čuva se više od 20 kopija istog dana: " + l.glavne.length);
+});
+
+await korak("Kopije: USB utaknut poslije → kopija se sama napravi; upozorenje na Pregledu dok ga nema", async () => {
+  // „Izvučen“ stik: folder se ne može napraviti (kao kad disk E: ne postoji) — ispod običnog fajla.
+  const STIK = join(IZLAZ, "usb2");
+  writeFileSync(STIK, "");
+  const USB2 = join(STIK, "Servisna knjiga");
+  store.set("folder_kopija_usb", USB2);
+  try {
+  await page.addInitScript(() => (window.__USB_PROVJERA_MS = 400));
+  await idiSvjeze("/");
+  const upozorenje = page.getByRole("alert").filter({ hasText: "Na USB stiku još nema nijedne kopije" });
+  await ocekuj(upozorenje, "upozorenje na Pregledu");
+  await snimi("30-usb-upozorenje");
+  await page.waitForTimeout(6000); // straža radi, ali stika nema → ništa
+  if ((await pozoviMost("lista_kopija", { usb: USB2 })).usb.length) throw new Error("kopija na USB koji nije utaknut");
+  rmSync(STIK);
+  mkdirSync(USB2, { recursive: true }); // „utaknut“
+  await toast("USB stik je priključen");
+  const l = await pozoviMost("lista_kopija", { usb: USB2 });
+  if (l.usb[0]?.vrsta !== "usb" || l.usb[0].vrijeme !== l.glavne[0].vrijeme) throw new Error("USB nema najnoviju kopiju: " + JSON.stringify(l.usb[0]));
+  await upozorenje.waitFor({ state: "hidden", timeout: 5000 }).catch(() => { throw new Error("upozorenje ostalo"); });
+  const prije = l.glavne.length;
+  await page.waitForTimeout(2000); // stik ima najnovije → nema novih kopija
+  if ((await pozoviMost("lista_kopija", { usb: USB2 })).glavne.length !== prije) throw new Error("pravi kopije u krug");
+  } finally {
+    store.set("folder_kopija_usb", USB);
+  }
 });
 
 await korak("Novi računar: prazna knjiga → „Vrati podatke iz kopije…“ sa USB-a (podaci i postavke)", async () => {

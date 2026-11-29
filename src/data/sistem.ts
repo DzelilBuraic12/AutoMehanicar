@@ -30,7 +30,7 @@ let zadnjaKopija = 0;
 let zakazana: ReturnType<typeof setTimeout> | null = null;
 let zakazanoZa = 0;
 
-export async function napraviKopiju(vrsta: "pokretanje" | "rucna" | "promjena") {
+export async function napraviKopiju(vrsta: "pokretanje" | "rucna" | "promjena" | "usb") {
   zadnjaKopija = Date.now();
   if (zakazana) clearTimeout(zakazana); // ova kopija već sadrži sve izmjene
   zakazana = null;
@@ -51,10 +51,39 @@ export function kopijaNakonPromjene() {
   }, kada - Date.now());
 }
 
+// ── USB stik: kopija čim se priključi ──
+// Kopija ide na USB samo kad se pravi nova kopija; ako stik tada nije bio priključen, na njemu
+// fali najnovije stanje. Provjera (svake minute): stik je tu, a najnovija kopija na računaru je
+// novija od najnovije na stiku → nova kopija (ide i na stik). Ako stik ne prima kopiju (pun,
+// zaštićen), ne pokušava se ponovo 30 minuta.
+let usbNeUspijevaDo = 0;
+
+/** Vraća true ako je upravo napravljena kopija na USB. */
+export async function kopijaNaUsbAkoTreba(): Promise<boolean> {
+  if (Date.now() < usbNeUspijevaDo) return false;
+  const l = await listaKopija();
+  if (!l.usb || !l.usb_dostupan || !l.glavne.length) return false;
+  if ((l.usb[0]?.vrijeme ?? "") >= l.glavne[0].vrijeme) return false;
+  const k = await napraviKopiju("usb");
+  if (!k.usb) usbNeUspijevaDo = Date.now() + 30 * 60_000;
+  return !!k.usb;
+}
+
+/** Koliko dana USB stik nije dobio kopiju (null = USB nije podešen; Infinity = nikad). */
+export function danaBezUsbKopije(l: ListaKopija, danas = new Date()): number | null {
+  if (!l.usb) return null;
+  const zadnja = l.usb[0]?.vrijeme;
+  if (!zadnja) return Infinity;
+  const d = new Date(zadnja.slice(0, 10) + "T00:00:00");
+  const t = new Date(danas.getFullYear(), danas.getMonth(), danas.getDate());
+  return Math.round((t.getTime() - d.getTime()) / 86_400_000);
+}
+
 export const OPIS_KOPIJE: Record<string, string> = {
   pokretanje: "automatska, pri pokretanju",
   zatvaranje: "automatska, pri zatvaranju",
   promjena: "automatska, nakon izmjena",
+  usb: "automatska, kad je priključen USB stik",
   rucna: "ručna",
   "prije-vracanja": "automatska, prije vraćanja kopije",
   "prije-azuriranja": "automatska, prije nove verzije aplikacije",

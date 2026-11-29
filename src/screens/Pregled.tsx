@@ -20,12 +20,44 @@ import {
 import { osvjezi, useUpit } from "../data/useUpit";
 import { open } from "@tauri-apps/plugin-dialog";
 import { vratiPodatkeIzKopije } from "../data/kopije";
+import { danaBezUsbKopije, listaKopija } from "../data/sistem";
 import { fmtDatum, fmtDugiDatum, fmtKM, fmtKm, fmtMjesec, isoDatum, zaDana } from "../lib/format";
 import s from "./Pregled.module.css";
 
 const CRVENO = "var(--crveno)";
 const ZELENO = "var(--zeleno)";
 
+
+/** USB stik nije priključen, a nije dobio kopiju 3+ dana (ili nikad) — podaci su samo na računaru. */
+function UpozorenjeUsb() {
+  const navigate = useNavigate();
+  const { podaci: l } = useUpit(listaKopija);
+  if (!l || l.usb_dostupan) return null;
+  const dana = danaBezUsbKopije(l);
+  if (dana === null || dana < 3) return null;
+  const zadnja = l.usb?.[0]?.vrijeme;
+  return (
+    <div
+      role="alert"
+      style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", border: "1px solid var(--crveno)", borderRadius: 10, background: "var(--kartica)", fontSize: 15 }}
+    >
+      <Ikona ime="alert" velicina={20} style={{ color: CRVENO, flex: "none" }} />
+      <span style={{ flex: 1 }}>
+        {zadnja ? (
+          <>
+            <b>USB stik nije dobio kopiju od {fmtDatum(zadnja.slice(0, 10))}</b> (prije {dana} dana).
+          </>
+        ) : (
+          <b>Na USB stiku još nema nijedne kopije.</b>
+        )}{" "}
+        Podaci su sada samo na ovom računaru. Utaknite stik — kopija se napravi sama za minut.
+      </span>
+      <button className="dugme-sekundarno" style={{ height: 36, fontSize: 14 }} onClick={() => navigate("/postavke")}>
+        Postavke kopija
+      </button>
+    </div>
+  );
+}
 
 function naslovPoziva(preostalo: number) {
   if (preostalo === 0) return "Svi su nazvani. Dobar posao.";
@@ -102,6 +134,8 @@ export function Pregled() {
       </div>
 
       {stat?.klijenata === 0 && <PraznaKnjiga />}
+
+      <UpozorenjeUsb />
 
       <div className={s.kartice}>
         {kartice.map((k) => (

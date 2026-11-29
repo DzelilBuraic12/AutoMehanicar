@@ -12,6 +12,12 @@ export function osvjezi() {
   kopijaNakonPromjene();
 }
 
+/** Osvježi ekrane bez nove automatske kopije (npr. poslije same kopije na USB). */
+export function osvjeziPrikaz() {
+  verzija++;
+  slusaoci.forEach((f) => f());
+}
+
 function pretplati(f: () => void) {
   slusaoci.add(f);
   return () => slusaoci.delete(f);

@@ -4,10 +4,11 @@ import { Outlet, useLocation } from "react-router-dom";
 import { db } from "../data/db";
 import { trebaLozinka, ucitajPostavke, ZOOM } from "../data/postavke";
 import { ubaciPrimjerPodatke } from "../data/seed";
-import { napraviKopiju } from "../data/sistem";
+import { kopijaNaUsbAkoTreba, napraviKopiju } from "../data/sistem";
+import { useToast } from "./Toast";
 import { podsjetnici, termini, zamrzniPodatkeNaFakturama } from "../data/upiti";
 import { isoDatum } from "../lib/format";
-import { osvjezi, useUpit } from "../data/useUpit";
+import { osvjezi, osvjeziPrikaz, useUpit } from "../data/useUpit";
 import { Prijava } from "../screens/Prijava";
 import { Sidebar } from "./Sidebar";
 import { ToastProvider } from "./Toast";
@@ -72,6 +73,7 @@ export function Shell() {
   return (
     <ToastProvider>
       <div style={{ height: "100%", display: "flex" }}>
+        {spremno && p.folder_kopija_usb && <UsbStraza />}
         <Sidebar
           trebaNazvati={trebaNazvati}
           terminaDanas={terminaDanas}
@@ -87,4 +89,33 @@ export function Shell() {
       </div>
     </ToastProvider>
   );
+}
+
+/**
+ * USB stik priključen poslije propuštene kopije → kopija se napravi sama (provjera svake minute,
+ * i odmah pri otvaranju). Test može skratiti razmak: window.__USB_PROVJERA_MS.
+ */
+function UsbStraza() {
+  const toast = useToast();
+  useEffect(() => {
+    let tajmer: ReturnType<typeof setTimeout>;
+    let aktivno = true;
+    const provjeri = async () => {
+      try {
+        if (await kopijaNaUsbAkoTreba()) {
+          osvjeziPrikaz();
+          toast("USB stik je priključen — na njemu je sada najnovija kopija.");
+        }
+      } catch (e) {
+        console.error("Kopija na USB:", e);
+      }
+      if (aktivno) tajmer = setTimeout(provjeri, (globalThis as { __USB_PROVJERA_MS?: number }).__USB_PROVJERA_MS ?? 60_000);
+    };
+    tajmer = setTimeout(provjeri, 5000);
+    return () => {
+      aktivno = false;
+      clearTimeout(tajmer);
+    };
+  }, [toast]);
+  return null;
 }

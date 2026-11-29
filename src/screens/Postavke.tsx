@@ -687,7 +687,7 @@ function SekcijaKopija() {
         naslov="Kopija i na USB stiku"
         opis={
           p.folder_kopija_usb
-            ? `${p.folder_kopija_usb} · ${lista?.usb_dostupan ? "priključen" : "nije priključen — kopija se pravi čim ga priključite"}${zadnjaUsb ? ` · zadnja ${kadaJe(zadnjaUsb.vrijeme)}` : ""}`
+            ? `${p.folder_kopija_usb} · ${lista?.usb_dostupan ? "priključen" : "nije priključen — kopija se napravi sama čim ga priključite (provjera svake minute)"}${zadnjaUsb ? ` · zadnja ${kadaJe(zadnjaUsb.vrijeme)}` : ""}`
             : "Nije podešeno. Ako se računar pokvari, podaci se vraćaju sa USB stika na novom računaru."
         }
       >
