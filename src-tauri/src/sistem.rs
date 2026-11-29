@@ -602,8 +602,11 @@ mod testovi {
         let lista = lista_kopija_u(&hdd, Some(&usb));
         assert!(lista.usb_dostupan && lista.glavne.len() == 1);
 
-        // „USB nije priključen“: folder na nepostojećem disku → kopija samo na HDD
-        let nema = Path::new("/nepostojeci-disk-xyz/Kopije");
+        // „USB nije priključen“: folder koji se ne može napraviti (na Windowsu bi „/nepostojeci-disk“
+        // bio C:\nepostojeci-disk i napravio bi se) — ispod običnog fajla, na svakom sistemu nemoguće.
+        std::fs::write(dir.join("nije-folder"), b"").unwrap();
+        let nema_put = dir.join("nije-folder").join("Kopije");
+        let nema = nema_put.as_path();
         let k2 = napravi_kopije(&pool, &hdd, Some(nema), "promjena", None).await.unwrap();
         assert_eq!(k2.usb, Some(false));
         assert!(!lista_kopija_u(&hdd, Some(nema)).usb_dostupan);
