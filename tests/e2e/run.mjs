@@ -269,6 +269,7 @@ await korak("Novi klijent iz Novog servisa + slobodna stavka + bez fakture", asy
   await sif.fill("pranje motora");
   await sif.press("Enter");
   await ocekuj(tekst("Pranje motora"), "slobodna stavka");
+  await glavni().getByLabel("Jedinica za Pranje motora").selectOption("usl.");
   await glavni().getByLabel("Cijena").last().fill("15");
   await dugme("Plaća kasnije").click();
   await dugme("Napravi i fakturu").click();
@@ -526,7 +527,12 @@ await korak("Novi servis: količina -2 i stavka bez cijene se ne mogu sačuvati"
   await sif.fill("provjera svjetala");
   await sif.press("Enter");
   const fokus = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
-  if (fokus !== "Cijena") throw new Error("poslije ručne stavke fokus nije na cijeni nego: " + fokus);
+  if (fokus !== "Jedinica za Provjera svjetala") throw new Error("poslije ručne stavke fokus nije na izboru jedinice nego: " + fokus);
+  // ručna stavka mora dobiti jedinicu (rad ili dio) — ne podrazumijeva se rad
+  await dugme("Sačuvaj servis").click();
+  await toast("Za „Provjera svjetala“ odaberite da li je rad");
+  if ((await brojServisa()) !== prije) throw new Error("servis je upisan bez jedinice");
+  await glavni().getByLabel("Jedinica za Provjera svjetala").selectOption("usl.");
   await dugme("Sačuvaj servis").click();
   await toast("Upišite cijenu za „Provjera svjetala“");
   if ((await brojServisa()) !== prije) throw new Error("servis je upisan uprkos grešci");
@@ -1184,6 +1190,43 @@ await korak("Za knjigovođu: Excel (3 lista, sve fakture) i PDF/štampa (A4 stra
   await dugme("Sačuvaj kao PDF").click();
   await toast("odaberite „Sačuvaj kao PDF“");
   if ((await page.evaluate(() => window.__stampano)) !== prije + 1) throw new Error("prozor za štampu nije otvoren");
+});
+
+await korak("Ručna stavka kao dio (kom) → Po mjesecima „Dijelovi“; Stavke → Upisane ručno → prebaci u rad", async () => {
+  const mjesec = MJESECI_TEST[new Date().getMonth()];
+  const red = async () => {
+    await idiSvjeze("/servisi?tab=mjeseci");
+    const t = (await glavni().getByRole("button", { name: new RegExp("^" + mjesec) }).first().innerText()).split("\n");
+    const km = (x) => (x === "—" ? 0 : Number(x.replace(/\./g, "").replace(",", ".")));
+    return { rad: km(t[2]), dijelovi: km(t[3]) };
+  };
+  const prije = await red();
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  const sif = page.getByPlaceholder("Nešto drugo? Kucajte naziv ili šifru");
+  await sif.fill("amortizer test");
+  await sif.press("Enter");
+  await glavni().getByLabel("Jedinica za Amortizer test").selectOption("kom");
+  await glavni().getByLabel("Cijena").last().fill("90");
+  await ocekuj(tekst("rad 0,00 · dijelovi 90,00"), "na dnu: 90 KM kao dijelovi");
+  await dugme("Sačuvaj servis").click();
+  await toast("Upisano u knjigu");
+  const [st] = await sql("SELECT vrsta, jm FROM servis_stavka WHERE opis = 'Amortizer test'");
+  if (st.vrsta !== "dio" || st.jm !== "kom") throw new Error("upisano kao " + JSON.stringify(st));
+  const poslije = await red();
+  if (poslije.dijelovi !== prije.dijelovi + 90 || poslije.rad !== prije.rad) throw new Error(`Po mjesecima: prije ${JSON.stringify(prije)}, poslije ${JSON.stringify(poslije)}`);
+  // ispravka: ipak je rad → svuda
+  await idi("/stavke");
+  await glavni().getByRole("tab", { name: /Upisane ručno/ }).click();
+  await ocekuj(glavni().getByRole("button", { name: "Amortizer test: Dio / materijal", pressed: true }), "trenutno dio");
+  await snimi("31-upisane-rucno");
+  await glavni().getByRole("button", { name: "Amortizer test: Rad" }).click();
+  await toast("„Amortizer test“ se sada svuda računa kao rad");
+  const ispravljeno = await red();
+  if (ispravljeno.dijelovi !== prije.dijelovi || ispravljeno.rad !== prije.rad + 90) throw new Error("ispravka nije prešla u Po mjesecima: " + JSON.stringify(ispravljeno));
+  const [st2] = await sql("SELECT vrsta, jm FROM servis_stavka WHERE opis = 'Amortizer test'");
+  if (st2.vrsta !== "rad" || st2.jm !== "kom") throw new Error("ispravka: " + JSON.stringify(st2));
 });
 
 // ── Historija (fakture i servisi kroz godine, prodana i obrisana vozila) ──

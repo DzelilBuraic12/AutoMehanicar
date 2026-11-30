@@ -10,6 +10,7 @@ import { sifarnik, vozilaZaIzbor, type StavkaSifarnika } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { dodajDane, dodajMjesece, fmtDatum, fmtKM, fmtKm, isoDatum, parseBroj, zaPolje } from "../lib/format";
 import { normalizuj } from "../lib/search";
+import { JEDINICE, vrstaJedinice } from "../lib/jedinice";
 import s from "./NoviServis.module.css";
 
 type StavkaUnos = {
@@ -47,9 +48,9 @@ const SUMNJIV_SKOK_KM = 100_000;
 
 /** Fokus i oznaka polja stavke (npr. cijena nove ručne stavke ili polje sa greškom). */
 function fokusirajPolje(id: string) {
-  const el = document.getElementById(id) as HTMLInputElement | null;
+  const el = document.getElementById(id);
   el?.focus();
-  el?.select();
+  if (el instanceof HTMLInputElement) el.select(); // padajući izbor (jedinica) nema .select()
 }
 
 export function NoviServis() {
@@ -115,10 +116,11 @@ export function NoviServis() {
     const uid = noviUid();
     setStavke((st) => [
       ...st,
-      { uid, stavka_id: null, opis: t.charAt(0).toUpperCase() + t.slice(1), vrsta: "rad", jm: "usl.", kol: "1", cijena: "" },
+      // Jedinica (pa i rad/dio) se mora izabrati — ne podrazumijeva se rad.
+      { uid, stavka_id: null, opis: t.charAt(0).toUpperCase() + t.slice(1), vrsta: "rad", jm: "", kol: "1", cijena: "" },
     ]);
     setSifQ("");
-    setFokusPolja(`cijena-${uid}`);
+    setFokusPolja(`jm-${uid}`);
   }
 
   // Nova ručna stavka → polje za cijenu; novi podsjetnik → „Zbog čega?“.
@@ -206,6 +208,10 @@ export function NoviServis() {
       if (!(parseBroj(i.kol) > 0)) {
         fokusirajPolje(`kol-${i.uid}`);
         return toast(`Količina za „${i.opis}“ mora biti veća od nule.`);
+      }
+      if (!i.jm) {
+        fokusirajPolje(`jm-${i.uid}`);
+        return toast(`Za „${i.opis}“ odaberite da li je rad (usluga, sat) ili dio (kom, l, set, par).`);
       }
       if (!(parseBroj(i.cijena) > 0)) {
         fokusirajPolje(`cijena-${i.uid}`);
@@ -372,8 +378,37 @@ export function NoviServis() {
               <div key={i.uid} className={s.stavka}>
                 <span className={s.stavkaOpis}>
                   <span className={s.stavkaNaziv}>{i.opis}</span>
-                  <span className={s.stavkaVrsta}>
-                    {i.vrsta === "dio" ? "dio / materijal" : "rad"}
+                  <span className={s.stavkaVrsta} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <select
+                      id={`jm-${i.uid}`}
+                      aria-label={`Jedinica za ${i.opis}`}
+                      value={i.jm}
+                      onChange={(e) => izmijeni(i.uid, { jm: e.target.value, vrsta: vrstaJedinice(e.target.value) ?? i.vrsta })}
+                      style={{
+                        height: 26,
+                        padding: "0 6px",
+                        borderRadius: 5,
+                        fontSize: 12.5,
+                        border: `1px solid ${i.jm ? "var(--ivica-input)" : "var(--crveno)"}`,
+                        background: i.jm ? "#fff" : "var(--crveno-bg)",
+                        color: "var(--tekst-2)",
+                      }}
+                    >
+                      {!i.jm && <option value="">Odaberite: rad ili dio…</option>}
+                      <optgroup label="Rad">
+                        {JEDINICE.filter((j) => j.vrsta === "rad").map((j) => (
+                          <option key={j.jm} value={j.jm}>rad · {j.labela}</option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Dio / materijal">
+                        {JEDINICE.filter((j) => j.vrsta === "dio").map((j) => (
+                          <option key={j.jm} value={j.jm}>dio · {j.labela}</option>
+                        ))}
+                      </optgroup>
+                      {i.jm && !vrstaJedinice(i.jm) && (
+                        <option value={i.jm}>{i.vrsta === "dio" ? "dio" : "rad"} · {i.jm}</option>
+                      )}
+                    </select>
                     {cijenaIzCjenovnika(i) != null && (
                       <span className={s.stavkaDrugaCijena}>
                         {" "}· samo za ovaj servis (cjenovnik {fmtKM(cijenaIzCjenovnika(i)!)})

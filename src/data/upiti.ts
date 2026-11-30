@@ -861,3 +861,39 @@ export async function klijentSaTelefonom(telefon: string): Promise<{ id: number;
   );
   return k ?? null;
 }
+
+// ───────────── Ručno upisane stavke (nisu iz cjenovnika) ─────────────
+
+export type RucnaStavka = {
+  opis: string;
+  /** Koliko puta je upisana (u neobrisanim servisima). */
+  n: number;
+  iznos: number;
+  /** Koliko puta je upisana kao rad, a koliko kao dio. */
+  kao_rad: number;
+  kao_dio: number;
+  jm: string;
+  zadnji: string;
+};
+
+/** Stavke upisane rukom na Novom servisu, grupisane po nazivu (najčešće prve). */
+export async function rucneStavke(): Promise<RucnaStavka[]> {
+  const d = await db();
+  return d.select<RucnaStavka[]>(`
+    SELECT ss.opis, COUNT(*) AS n, ROUND(SUM(ss.kolicina * ss.cijena), 2) AS iznos,
+           SUM(ss.vrsta = 'rad') AS kao_rad, SUM(ss.vrsta = 'dio') AS kao_dio,
+           GROUP_CONCAT(DISTINCT ss.jm) AS jm, MAX(s.datum) AS zadnji
+    FROM servis_stavka ss JOIN servis s ON s.id = ss.servis_id AND s.obrisan_at IS NULL
+    WHERE ss.stavka_id IS NULL
+    GROUP BY ss.opis
+    ORDER BY n DESC, ss.opis`);
+}
+
+/**
+ * Ručno upisana stavka se u svim servisima računa kao rad ili kao dio (promet, izvještaj).
+ * Mijenja se samo vrsta — iznos i jedinica na izdanim fakturama ostaju isti.
+ */
+export async function postaviVrstuRucneStavke(opis: string, vrsta: "rad" | "dio") {
+  const d = await db();
+  await d.execute("UPDATE servis_stavka SET vrsta = $1 WHERE stavka_id IS NULL AND opis = $2", [vrsta, opis]);
+}

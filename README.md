@@ -80,6 +80,10 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
   podsjetnici“ (sa datumom), odakle se može vratiti. Novi servis za isti razlog pravi novi podsjetnik.
   „Obriši sve…“ (samo „Ne treba mu“ / svi koji kasne / sve) traži izbor i još jednu potvrdu; zadnje
   brisanje od danas se vraća dugmetom „Vrati sve“.
+- Stavka ima jedinicu koja određuje i vrstu: rad (usluga, sat) ili dio (kom, l, set, par) — po tome se
+  računaju „Rad“ i „Dijelovi“ u prometu i izvještaju. Ručno upisana stavka na Novom servisu mora dobiti
+  jedinicu prije snimanja. Stare ručne stavke se ispravljaju u Stavke i cijene → „Upisane ručno“ (mijenja
+  se samo rad/dio, izdane fakture ostaju iste).
 - Za knjigovođu (Servisi i fakture → Po mjesecima, za izabranu godinu): **Excel** (listovi Po mjesecima,
   Fakture, Uplate — sa formulama za ukupno) i **PDF/štampa** (A4: zbirovi i promet po mjesecima, sve izdane
   fakture, uplate). Stornirane se ne računaju; kupac i vozilo kako piše na fakturi (`src-tauri/src/izvoz.rs`).

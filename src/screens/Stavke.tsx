@@ -3,13 +3,17 @@ import { useToast } from "../app/Toast";
 import { Ikona } from "../components/Ikona";
 import { Tabovi } from "../components/Tabovi";
 import { sacuvajCijene } from "../data/komande";
-import { dodajStavku, obrisiStavku, sacuvajPodsjetnikStavke, sifarnik, type StavkaSifarnika } from "../data/upiti";
+import {
+  dodajStavku, obrisiStavku, postaviVrstuRucneStavke, rucneStavke, sacuvajPodsjetnikStavke, sifarnik, type RucnaStavka,
+  type StavkaSifarnika,
+} from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
-import { fmtKm, mnozina, parseBroj, zaPolje } from "../lib/format";
+import { fmtDatum, fmtKM, fmtKm, mnozina, parseBroj, zaPolje } from "../lib/format";
 import { normalizuj } from "../lib/search";
+import { JEDINICE, vrstaJedinice } from "../lib/jedinice";
 import s from "./Lista.module.css";
 
-type Tab = "sve" | "rad" | "dio";
+type Tab = "sve" | "rad" | "dio" | "rucne";
 const KOLONE = "60px minmax(0,1fr) 130px 56px 120px 180px 130px";
 
 const imaPodsjetnik = (x: StavkaSifarnika) => !!x.razlog && !!(x.interval_mj || x.interval_km);
@@ -27,6 +31,7 @@ function opisPodsjetnika(x: StavkaSifarnika): string {
 export function Stavke() {
   const toast = useToast();
   const { podaci: stavke = [] } = useUpit(sifarnik);
+  const { podaci: rucne = [] } = useUpit(rucneStavke);
   const [tab, setTab] = useState<Tab>("sve");
   const [q, setQ] = useState("");
   /** Nesačuvane cijene: stavka_id → upisani tekst. Ne koriste se dok se ne sačuvaju. */
@@ -121,7 +126,15 @@ export function Stavke() {
           </label>
           <label className="labelaPolja">
             <span>Jedinica mjere</span>
-            <input className="polje" value={nova.jm} placeholder="kom, l, h, usl." onChange={(e) => setNova({ ...nova, jm: e.target.value })} />
+            <select
+              className="polje"
+              value={nova.jm}
+              onChange={(e) => setNova({ ...nova, jm: e.target.value, vrsta: vrstaJedinice(e.target.value) ?? nova.vrsta })}
+            >
+              {JEDINICE.map((j) => (
+                <option key={j.jm} value={j.jm}>{j.vrsta === "dio" ? "dio" : "rad"} · {j.labela}</option>
+              ))}
+            </select>
           </label>
           <label className="labelaPolja">
             <span>Cijena KM</span>
@@ -207,12 +220,15 @@ export function Stavke() {
           { kljuc: "sve", labela: "Sve", broj: stavke.length },
           { kljuc: "rad", labela: "Usluge (rad)", broj: stavke.filter((x) => x.vrsta === "rad").length },
           { kljuc: "dio", labela: "Dijelovi i materijal", broj: stavke.filter((x) => x.vrsta === "dio").length },
+          { kljuc: "rucne", labela: "Upisane ručno", broj: rucne.length },
         ]}
         aktivan={tab}
         onIzbor={setTab}
       />
 
-      <div className={s.tabela}>
+      {tab === "rucne" && <RucneStavke lista={rucne} q={qn} />}
+
+      {tab !== "rucne" && <div className={s.tabela}>
         <div className={s.th} style={{ gridTemplateColumns: KOLONE }}>
           <span>Šifra</span>
           <span>Naziv</span>
@@ -315,6 +331,88 @@ export function Stavke() {
           );
         })}
         {redovi.length === 0 && <div className={s.prazno}>{q ? `Nema stavke „${q}“.` : "Nema stavki."}</div>}
+      </div>}
+    </div>
+  );
+}
+
+/**
+ * Stavke upisane rukom na Novom servisu (nisu iz cjenovnika): za svaki naziv se bira da li je rad ili
+ * dio — važi za sve servise u kojima je upisana (Po mjesecima, izvještaj za knjigovođu).
+ */
+function RucneStavke({ lista, q }: { lista: RucnaStavka[]; q: string }) {
+  const toast = useToast();
+  const redovi = lista.filter((x) => !q || normalizuj(x.opis).includes(q));
+  const kolone = "minmax(0,1fr) 90px 120px 110px 220px";
+
+  async function postavi(x: RucnaStavka, vrsta: "rad" | "dio") {
+    try {
+      await postaviVrstuRucneStavke(x.opis, vrsta);
+    } catch (e) {
+      return toast(String(e));
+    }
+    osvjezi();
+    toast(`„${x.opis}“ se sada svuda računa kao ${vrsta === "dio" ? "dio / materijal" : "rad"} (${x.n} ${mnozina(x.n, "put", "puta", "puta")}).`);
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <span style={{ fontSize: 14.5, color: "var(--prigusen)", lineHeight: 1.5 }}>
+        Stavke koje su upisane rukom na Novom servisu. Za svaku odaberite da li je <b>rad</b> ili <b>dio / materijal</b> —
+        ispravka važi za sve servise u kojima je upisana, pa su „Rad“ i „Dijelovi“ u prometu i izvještaju za
+        knjigovođu tačni. Izdane fakture se ne mijenjaju.
+      </span>
+      <div className={s.tabela}>
+        <div className={s.th} style={{ gridTemplateColumns: kolone }}>
+          <span>Naziv</span>
+          <span className={s.desno}>Upisana</span>
+          <span className={s.desno}>Ukupno KM</span>
+          <span>Zadnji put</span>
+          <span>Računa se kao</span>
+        </div>
+        {redovi.map((x) => {
+          const vrsta = x.kao_dio === 0 ? "rad" : x.kao_rad === 0 ? "dio" : null;
+          const dugme = (v: "rad" | "dio", labela: string) => (
+            <button
+              aria-pressed={vrsta === v}
+              aria-label={`${x.opis}: ${labela}`}
+              onClick={() => vrsta !== v && postavi(x, v)}
+              style={{
+                height: 34,
+                padding: "0 12px",
+                border: "none",
+                borderRadius: 6,
+                background: vrsta === v ? "var(--tekst)" : "transparent",
+                color: vrsta === v ? "var(--sidebar)" : "var(--tekst-2)",
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: vrsta === v ? "default" : "pointer",
+              }}
+            >
+              {labela}
+            </button>
+          );
+          return (
+            <div key={x.opis} className={s.tr} style={{ gridTemplateColumns: kolone, minHeight: 52, cursor: "default" }}>
+              <span className={s.kolona}>
+                <span className={s.jako}>{x.opis}</span>
+                {vrsta === null && (
+                  <span className={s.sitno} style={{ color: "var(--crveno)" }}>
+                    {x.kao_rad}× kao rad, {x.kao_dio}× kao dio — odaberite jedno
+                  </span>
+                )}
+              </span>
+              <span className={`${s.desno} ${s.sporedno}`}>{x.n}×</span>
+              <span className={`${s.desno} ${s.sporedno}`}>{fmtKM(x.iznos)}</span>
+              <span className={s.sporedno}>{fmtDatum(x.zadnji)}</span>
+              <span style={{ display: "inline-flex", gap: 3, padding: 3, border: "1px solid var(--ivica-input)", borderRadius: 9, background: "#fff", justifySelf: "start" }}>
+                {dugme("rad", "Rad")}
+                {dugme("dio", "Dio / materijal")}
+              </span>
+            </div>
+          );
+        })}
+        {redovi.length === 0 && <div className={s.prazno}>Nema ručno upisanih stavki.</div>}
       </div>
     </div>
   );
