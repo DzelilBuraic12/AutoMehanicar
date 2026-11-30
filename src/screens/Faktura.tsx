@@ -4,12 +4,12 @@ import { useToast } from "../app/Toast";
 import { FakturaA4 } from "../components/FakturaA4";
 import { Ikona } from "../components/Ikona";
 import { Tablica } from "../components/Tablica";
-import { oznaciPlacenu, stornirajFakturu } from "../data/komande";
+import { obrisiZadnjuFakturu, oznaciPlacenu, stornirajFakturu } from "../data/komande";
 import { usePostavke, type Firma } from "../data/postavke";
 import { sacuvajPdf, stampajStranicu } from "../data/sistem";
-import { fakturaDetalj, NACIN_NA_FAKTURI, STATUS_FAKTURE } from "../data/upiti";
+import { fakturaDetalj, NACIN_NA_FAKTURI, STATUS_FAKTURE, upisiPovrat } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
-import { fmtBrojFakture, fmtKM, isoDatum } from "../lib/format";
+import { fmtBrojFakture, fmtDatum, fmtKM, isoDatum } from "../lib/format";
 
 /** Odakle se došlo na fakturu — za dugme „Nazad“. Šalje se kroz navigate(…, { state: { nazad } }). */
 export type Nazad = { labela: string; put: string };
@@ -25,6 +25,7 @@ export function Faktura() {
   };
   const { podaci: f, greska } = useUpit(() => fakturaDetalj(id), [id]);
   const [pitaStorno, setPitaStorno] = useState(false);
+  const [pitaBrisanje, setPitaBrisanje] = useState(false);
 
   if (greska) return <p>Faktura se ne može učitati.</p>;
   if (f === undefined) return null;
@@ -110,8 +111,26 @@ export function Faktura() {
               {fmtKM(f.iznos)} <span style={{ fontSize: 19, color: "var(--prigusen)" }}>KM</span>
             </span>
             {f.status === "stornirana" && placenoPrijeStorna > 0.005 && (
-              <span style={{ fontSize: 14.5, color: "var(--tekst-2)" }}>
+              <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, fontSize: 14.5, color: "var(--tekst-2)" }}>
                 Prije storna je uplaćeno {fmtKM(placenoPrijeStorna)} KM.
+                {f.povrat_datum ? (
+                  <b style={{ color: "var(--zeleno)" }}>
+                    Vraćeno kupcu {fmtDatum(f.povrat_datum)}: {fmtKM(f.povrat_iznos ?? 0)} KM.
+                  </b>
+                ) : (
+                  <button
+                    className="dugme-sekundarno"
+                    style={{ height: 36, fontSize: 14 }}
+                    onClick={() =>
+                      radi(
+                        () => upisiPovrat(f.id, placenoPrijeStorna, isoDatum()),
+                        `Upisano: ${fmtKM(placenoPrijeStorna)} KM vraćeno kupcu.`,
+                      )
+                    }
+                  >
+                    Novac je vraćen kupcu ({fmtKM(placenoPrijeStorna)} KM)
+                  </button>
+                )}
               </span>
             )}
             {f.status === "djelimicno" && (
@@ -226,6 +245,49 @@ export function Faktura() {
                 }}
               >
                 Storniraj fakturu…
+              </button>
+            ))}
+
+          {/* Greška pri upisu: zadnja faktura u godini se može obrisati (broj dobije sljedeća). */}
+          {f.zadnja === 1 &&
+            (pitaBrisanje ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16, border: "1px solid var(--crveno-ivica)", borderRadius: 8, background: "var(--crveno-bg)" }}>
+                <span style={{ fontSize: 14.5, color: "var(--tekst-2)", lineHeight: 1.45 }}>
+                  Faktura {broj} je zadnja izdana, pa se može obrisati zajedno sa servisom (stavke i uplate se brišu,
+                  podsjetnici i termin vraćaju kao prije servisa). Sljedeća faktura će ponovo dobiti broj <b>{broj}</b>.
+                </span>
+                <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--crveno)", lineHeight: 1.45 }}>
+                  Brišite samo ako faktura još nije data kupcu ni knjigovođi — inače je stornirajte.
+                </span>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    className="dugme-primarno"
+                    style={{ height: 40, background: "var(--crveno)" }}
+                    onClick={async () => {
+                      setPitaBrisanje(false);
+                      try {
+                        const oslobodjen = await obrisiZadnjuFakturu(f.id);
+                        osvjezi();
+                        toast(`Faktura ${oslobodjen} i servis su obrisani. Upišite servis ponovo — dobiće broj ${oslobodjen}.`);
+                        navigate(`/vozilo/${f.vozilo_id}`);
+                      } catch (e) {
+                        toast(String(e));
+                      }
+                    }}
+                  >
+                    Da, obriši fakturu i servis
+                  </button>
+                  <button className="dugme-sekundarno" style={{ height: 40 }} onClick={() => setPitaBrisanje(false)}>
+                    Odustani
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                onClick={() => setPitaBrisanje(true)}
+                style={{ alignSelf: "flex-start", border: "none", background: "transparent", padding: 0, fontSize: 14.5, fontWeight: 600, color: "var(--crveno)", cursor: "pointer" }}
+              >
+                Obriši fakturu i servis (greška pri upisu)…
               </button>
             ))}
         </div>

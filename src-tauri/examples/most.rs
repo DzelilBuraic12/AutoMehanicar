@@ -8,7 +8,7 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
-use servisna_knjiga_lib::{izvoz, komande, sistem, SHEMA_V1, SHEMA_V2, SHEMA_V3, SHEMA_V4, SHEMA_V5, SHEMA_V6, SHEMA_V7};
+use servisna_knjiga_lib::{izvoz, komande, sistem, SHEMA_V1, SHEMA_V2, SHEMA_V3, SHEMA_V4, SHEMA_V5, SHEMA_V6, SHEMA_V7, SHEMA_V8};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteValueRef};
 use sqlx::{Column, Executor, Pool, Row, Sqlite, TypeInfo, ValueRef};
 
@@ -92,6 +92,7 @@ async fn izvrsi(pool: &Pool<Sqlite>, folder: &PathBuf, cmd: &str, a: &Value) -> 
         "promijeni_vlasnika" => ok(komande::promijeni_vlasnika_u(pool, arg(a, "voziloId")?, arg(a, "klijentId")?).await),
         "izvjestaj_godine" => ok(izvoz::izvjestaj_u(pool, arg(a, "godina")?).await),
         "izvoz_excel" => ok(izvoz::izvoz_excel_u(pool, arg(a, "godina")?, &arg::<String>(a, "firma")?, &arg::<String>(a, "putanja")?).await),
+        "obrisi_zadnju_fakturu" => ok(komande::obrisi_zadnju_fakturu_u(pool, arg(a, "fakturaId")?).await),
         "sacuvaj_cijene" => ok(komande::sacuvaj_cijene_u(pool, arg(a, "cijene")?).await),
         "hash_lozinke" => ok(sistem::hash_lozinke(arg(a, "lozinka")?)),
         "provjeri_lozinku" => Ok(json!(sistem::provjeri_lozinku(arg(a, "lozinka")?, arg(a, "hash")?))),
@@ -127,7 +128,7 @@ async fn main() {
     let opts = SqliteConnectOptions::new().filename(&baza).create_if_missing(true);
     let pool = SqlitePoolOptions::new().max_connections(5).connect_with(opts).await.unwrap();
     if nova {
-        for s in [SHEMA_V1, SHEMA_V2, SHEMA_V3, SHEMA_V4, SHEMA_V5, SHEMA_V6, SHEMA_V7] {
+        for s in [SHEMA_V1, SHEMA_V2, SHEMA_V3, SHEMA_V4, SHEMA_V5, SHEMA_V6, SHEMA_V7, SHEMA_V8] {
             sqlx::raw_sql(s).execute(&pool).await.unwrap();
         }
     }

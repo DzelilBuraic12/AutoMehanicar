@@ -41,7 +41,7 @@ export function Obavijesti() {
       boja: "var(--tekst)",
       redovi: nezvani.filter((p) => p.grupa === "uskoro"),
     },
-    { naslov: "Već zvani", boja: "var(--zeleno)", redovi: svi.filter((p) => p.rezultat) },
+    { naslov: "Već zvani ili urađeni danas", boja: "var(--zeleno)", redovi: svi.filter((p) => p.rezultat) },
     { naslov: "Kasnije (rok tek dolazi)", boja: "var(--tekst)", redovi: nezvani.filter((p) => p.grupa === "kasnije") },
   ];
 
@@ -59,7 +59,7 @@ export function Obavijesti() {
         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
           <div aria-label="Brojevi obavijesti" style={{ display: "flex", gap: 8, flexWrap: "wrap", flex: 1 }}>
             <Broj labela="Treba nazvati sada" n={trebaNazvati} jako pomoc="Ovaj broj je na zvonu u meniju: kasne ili su na red, a još nisu zvani." />
-            <Broj labela="Već zvani" n={vecZvani} pomoc="Rekli su „Ne treba mu“, „Dolazi“, „Zvati za mjesec“ ili se nisu javili." />
+            <Broj labela="Već zvani ili urađeni" n={vecZvani} pomoc="Rekli su „Ne treba mu“, „Dolazi“, „Zvati za mjesec“, nisu se javili — ili je servis upisan danas." />
             <Broj labela="Rok tek dolazi" n={rokDolazi} pomoc={`Rok je za više od ${dana_prije} dana — još ih ne treba zvati.`} />
             <Broj labela="Ukupno" n={svi.length} />
           </div>

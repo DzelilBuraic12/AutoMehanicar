@@ -44,6 +44,8 @@ export const stornirajFakturu = (fakturaId: number) => invoke<void>("storniraj_f
 export const obrisiKlijenta = (klijentId: number) => invoke<void>("obrisi_klijenta", { klijentId });
 
 export const obrisiUpis = (servisId: number) => invoke<void>("obrisi_upis", { servisId });
+/** Briše zadnju izdanu fakturu u godini sa servisom; vraća oslobođeni broj („550/2026“). */
+export const obrisiZadnjuFakturu = (fakturaId: number) => invoke<string>("obrisi_zadnju_fakturu", { fakturaId });
 
 /** Uplata duga; iznos null = platio cijeli ostatak. Više servisa odjednom = „Platio sve“. */
 export const upisiUplate = (uplate: { servis_id: number; iznos: number | null }[], datum: string) =>

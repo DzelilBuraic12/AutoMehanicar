@@ -393,6 +393,11 @@ export type FakturaDetalj = {
   firma: string | null;
   iznos: number;
   uplaceno: number;
+  /** 1 = zadnja izdana faktura u svojoj godini (samo ona se može obrisati, da brojevi ostanu redom). */
+  zadnja: number;
+  /** Poslije storna: kad je i koliko novca vraćeno kupcu. */
+  povrat_datum: string | null;
+  povrat_iznos: number | null;
   stavke: { opis: string; kolicina: number; jm: string; cijena: number }[];
 };
 
@@ -404,7 +409,9 @@ export async function fakturaDetalj(id: number): Promise<FakturaDetalj | null> {
             COALESCE(f.registracija, v.registracija) AS registracija, COALESCE(f.model, v.model) AS model,
             COALESCE(f.kupac_ime, k.ime) AS ime, COALESCE(f.kupac_adresa, k.adresa) AS adresa,
             COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
-            COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS uplaceno
+            COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS uplaceno,
+            (f.broj = (SELECT MAX(broj) FROM faktura WHERE godina = f.godina)) AS zadnja,
+            f.povrat_datum, f.povrat_iznos
      FROM faktura f
      JOIN servis s ON s.id = f.servis_id
      JOIN vozilo v ON v.id = s.vozilo_id
@@ -458,7 +465,15 @@ const UPISI_SQL = `
 export type PodsjetnikVozila = { id: number; razlog: string; opisRoka: string; kasni: boolean };
 
 /** Podsjetnik obrisan iz Obavijesti — ostaje u historiji vozila i može se vratiti. */
-export type ObrisanPodsjetnik = { id: number; razlog: string; rok_datum: string | null; rok_km: number | null; obrisan_at: string };
+export type ObrisanPodsjetnik = {
+  id: number;
+  razlog: string;
+  rok_datum: string | null;
+  rok_km: number | null;
+  obrisan_at: string;
+  /** Na profilu klijenta: za koje vozilo. */
+  registracija?: string;
+};
 
 export type VoziloDetalj = {
   id: number;
@@ -537,6 +552,8 @@ export type KlijentDetalj = {
   obrisan_at: string | null;
   vozila: { id: number; registracija: string; model: string; godiste: number | null; km: number | null }[];
   upisi: UpisKnjige[];
+  /** Podsjetnici obrisani iz Obavijesti, za sva vozila klijenta (historija). */
+  obrisaniPodsjetnici: ObrisanPodsjetnik[];
   dug: number;
   /** Broj servisa koji nisu (potpuno) plaćeni. */
   dugServisa: number;
@@ -544,7 +561,7 @@ export type KlijentDetalj = {
 
 export async function klijentDetalj(id: number): Promise<KlijentDetalj | null> {
   const d = await db();
-  const [k] = await d.select<Omit<KlijentDetalj, "vozila" | "upisi" | "dug" | "dugServisa">[]>(
+  const [k] = await d.select<Omit<KlijentDetalj, "vozila" | "upisi" | "dug" | "dugServisa" | "obrisaniPodsjetnici">[]>(
     "SELECT id, ime, telefon, adresa, napomena, klijent_od, obrisan_at FROM klijent WHERE id = $1",
     [id],
   );
@@ -566,7 +583,14 @@ export async function klijentDetalj(id: number): Promise<KlijentDetalj | null> {
      WHERE x.vlasnik_id = $1 AND x.ostatak > 0.005`,
     [id],
   );
-  return { ...k, vozila, upisi, dug: dug.ukupno ?? 0, dugServisa: dug.n };
+  const obrisaniPodsjetnici = await d.select<ObrisanPodsjetnik[]>(
+    `SELECT p.id, p.razlog, p.rok_datum, p.rok_km, p.obrisan_at, v.registracija
+     FROM podsjetnik p JOIN vozilo v ON v.id = p.vozilo_id
+     WHERE v.klijent_id = $1 AND p.obrisan_at IS NOT NULL
+     ORDER BY p.obrisan_at DESC, p.id DESC`,
+    [id],
+  );
+  return { ...k, vozila, upisi, obrisaniPodsjetnici, dug: dug.ukupno ?? 0, dugServisa: dug.n };
 }
 
 // ── Jednostavne izmjene (jedna naredba = atomično) ──
@@ -827,6 +851,15 @@ export async function zakazaniTermini(p: { vozilo_id?: number; klijent_id?: numb
 export async function pomjeriTermin(id: number, datum: string, vrijeme: string | null) {
   const d = await db();
   await d.execute("UPDATE termin SET datum = $1, vrijeme = $2 WHERE id = $3", [datum, vrijeme || null, id]);
+}
+
+/** Poslije storna: novac je vraćen kupcu (ide i u izvještaj za knjigovođu kao povrat). */
+export async function upisiPovrat(fakturaId: number, iznos: number, datum: string) {
+  const d = await db();
+  await d.execute(
+    "UPDATE faktura SET povrat_datum = $1, povrat_iznos = $2 WHERE id = $3 AND status = 'stornirana'",
+    [datum, iznos, fakturaId],
+  );
 }
 
 /**

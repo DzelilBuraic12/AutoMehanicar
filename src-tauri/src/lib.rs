@@ -196,6 +196,12 @@ pub const SHEMA_V7: &str = r#"
 ALTER TABLE podsjetnik ADD COLUMN obrisan_at TEXT;
 "#;
 
+/// Poslije storna plaćene fakture: kad je i koliko novca vraćeno kupcu (ide i u izvještaj za knjigovođu).
+pub const SHEMA_V8: &str = r#"
+ALTER TABLE faktura ADD COLUMN povrat_datum TEXT;
+ALTER TABLE faktura ADD COLUMN povrat_iznos REAL;
+"#;
+
 /// Servisi bez zapamćenog vlasnika (vraćena kopija iz starije verzije, primjer-podaci) dobiju
 /// sadašnjeg vlasnika vozila.
 pub const POPUNI_VLASNIKA_SERVISA: &str =
@@ -251,6 +257,12 @@ pub fn run() {
             sql: SHEMA_V7,
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 8,
+            description: "faktura_povrat_novca",
+            sql: SHEMA_V8,
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()
@@ -280,6 +292,7 @@ pub fn run() {
             komande::otkazi_termin,
             komande::obrisi_vozilo,
             komande::promijeni_vlasnika,
+            komande::obrisi_zadnju_fakturu,
             sistem::hash_lozinke,
             sistem::provjeri_lozinku,
             sistem::lista_stampaca,

@@ -139,7 +139,7 @@ export function Vozilo() {
 }
 
 /** Historija: podsjetnici obrisani iz Obavijesti (kad su obrisani), sa „Vrati“ na listu za zvanje. */
-function ObrisaniPodsjetnici({ lista, mozeVratiti }: { lista: ObrisanPodsjetnik[]; mozeVratiti: boolean }) {
+export function ObrisaniPodsjetnici({ lista, mozeVratiti }: { lista: ObrisanPodsjetnik[]; mozeVratiti: boolean }) {
   const toast = useToast();
   async function vrati(p: ObrisanPodsjetnik) {
     try {
@@ -156,7 +156,10 @@ function ObrisaniPodsjetnici({ lista, mozeVratiti }: { lista: ObrisanPodsjetnik[
       <div className={s.lista}>
         {lista.map((p) => (
           <div key={p.id} className={s.listaRed} style={{ opacity: 0.85 }}>
-            <span style={{ fontSize: 15, fontWeight: 600, color: "var(--tekst-2)", textDecoration: "line-through" }}>{p.razlog}</span>
+            <span style={{ fontSize: 15, fontWeight: 600, color: "var(--tekst-2)" }}>
+              <span style={{ textDecoration: "line-through" }}>{p.razlog}</span>
+              {p.registracija && <span style={{ fontSize: 13, fontWeight: 500, color: "var(--labela)" }}> · {p.registracija}</span>}
+            </span>
             <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 13.5, color: "var(--labela)" }}>
               <span>
                 rok {p.rok_datum ? fmtDatum(p.rok_datum) : p.rok_km ? `${fmtKm(p.rok_km)} km` : "—"} · obrisan {fmtDatum(p.obrisan_at.slice(0, 10))}

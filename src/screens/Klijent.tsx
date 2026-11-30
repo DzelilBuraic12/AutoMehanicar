@@ -10,7 +10,7 @@ import { obrisiKlijenta } from "../data/komande";
 import { dodajVozilo, klijentDetalj, urediKlijenta, type KlijentDetalj } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtKM, fmtKm, mnozina } from "../lib/format";
-import { ObrisanoHistorija } from "./Vozilo";
+import { ObrisaniPodsjetnici, ObrisanoHistorija } from "./Vozilo";
 import s from "./Detalj.module.css";
 
 export function Klijent() {
@@ -115,6 +115,7 @@ export function Klijent() {
               <span style={{ fontSize: 15, color: "var(--tekst-2)" }}>{k.adresa}</span>
             </div>
           )}
+          {k.obrisaniPodsjetnici.length > 0 && <ObrisaniPodsjetnici lista={k.obrisaniPodsjetnici} mozeVratiti={!obrisan} />}
           {k.napomena && (
             <div className={s.napomena}>
               <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--bakar-hover)" }}>Napomena</span>

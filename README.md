@@ -65,7 +65,9 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
 ## Poslovna pravila (ukratko)
 
 - Nema PDV-a; iznos = zbir stavki. Formati: `1.234,56 KM`, `188.950 km`, `DD.MM.YYYY`.
-- Izdana faktura se ne briše, samo stornira. Brojevi redom, od 001 svake godine; faktura se uvijek
+- Izdana faktura se stornira; samo ZADNJA izdana faktura u godini se može obrisati (greška pri upisu, prije
+  nego što je data kupcu) — briše se sa servisom, a sljedeća faktura dobije isti broj, pa nema rupe.
+  Poslije storna plaćene fakture upisuje se povrat novca kupcu (ide u izvještaj kao negativna uplata). Brojevi redom, od 001 svake godine; faktura se uvijek
   izdaje danas (servis upisan naknadno dobije „Datum usluge“). Servis ne može biti u budućnosti.
 - Faktura pamti kupca, vozilo i podatke firme u trenutku izdavanja (migracija v5).
 - Storno poništava servis: ne računa se u promet, podsjetnici i termin se vraćaju kao prije njega.

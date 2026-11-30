@@ -611,6 +611,50 @@ pub async fn obrisi_upis_u(pool: &Pool<Sqlite>, servis_id: i64) -> Rezultat<()> 
     tx.commit().await.map_err(greska)
 }
 
+/// Greška pri upisu: briše ZADNJU izdanu fakturu u godini zajedno sa servisom (stavke, uplate;
+/// podsjetnici i termin se vraćaju kao prije servisa). Pošto je zadnja, sljedeća faktura dobije
+/// isti broj — nema rupe u brojevima. Starija faktura se ne briše (rupa ili prenumeracija već
+/// izdanih), nego stornira. Vraća broj koji je oslobođen („550/2026“).
+#[tauri::command]
+pub async fn obrisi_zadnju_fakturu(app: AppHandle, faktura_id: i64) -> Rezultat<String> {
+    obrisi_zadnju_fakturu_u(&bazen(&app).await?, faktura_id).await
+}
+
+pub async fn obrisi_zadnju_fakturu_u(pool: &Pool<Sqlite>, faktura_id: i64) -> Rezultat<String> {
+    let mut tx = pool.begin().await.map_err(greska)?;
+    let (broj, godina, servis_id): (i64, i64, i64) =
+        sqlx::query_as("SELECT broj, godina, servis_id FROM faktura WHERE id = ?")
+            .bind(faktura_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(greska)?
+            .ok_or("Faktura nije pronađena.")?;
+    let zadnja: i64 = sqlx::query_scalar("SELECT MAX(broj) FROM faktura WHERE godina = ?")
+        .bind(godina)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(greska)?;
+    if broj != zadnja {
+        return Err(format!(
+            "Može se obrisati samo zadnja izdana faktura ({zadnja:03}/{godina}), da brojevi ostanu redom. Ovu fakturu stornirajte."
+        ));
+    }
+    ponisti_efekte_servisa(&mut tx, servis_id).await?;
+    for sql in [
+        "DELETE FROM uplata WHERE servis_id = ?",
+        "UPDATE servis SET faktura_id = NULL, obrisan_at = datetime('now', 'localtime') WHERE id = ?",
+    ] {
+        sqlx::query(sql).bind(servis_id).execute(&mut *tx).await.map_err(greska)?;
+    }
+    sqlx::query("DELETE FROM faktura WHERE id = ?")
+        .bind(faktura_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(greska)?;
+    tx.commit().await.map_err(greska)?;
+    Ok(format!("{broj:03}/{godina}"))
+}
+
 /// Briše vozilo iz spiskova (servisi ostaju u historiji); zakazani termini se otkazuju.
 /// Ne može dok na vozilu ima neplaćenih servisa.
 #[tauri::command]
@@ -904,6 +948,7 @@ mod testovi {
         sqlx::raw_sql(crate::SHEMA_V5).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V6).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V7).execute(&pool).await.unwrap();
+        sqlx::raw_sql(crate::SHEMA_V8).execute(&pool).await.unwrap();
         pool
     }
 
@@ -1612,6 +1657,30 @@ mod testovi {
         let novi: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podsjetnik WHERE obrisan_at IS NULL AND uradjen_servis_id IS NULL")
             .fetch_one(&pool).await.unwrap();
         assert_eq!(novi, 1, "servis je napravio novi podsjetnik");
+    }
+
+    /// Greška u upisu: zadnja faktura se briše sa servisom, a njen broj dobije sljedeća.
+    #[tokio::test]
+    async fn brisanje_zadnje_fakture_oslobodi_broj() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        let a = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
+        let b = sacuvaj_servis_u(&pool, servis(vid, "djelimicno", 30.0, true)).await.unwrap();
+        let e = obrisi_zadnju_fakturu_u(&pool, a.faktura_id.unwrap()).await.unwrap_err();
+        assert!(e.contains("samo zadnja") && e.contains("002/2026"), "{e}");
+        assert_eq!(obrisi_zadnju_fakturu_u(&pool, b.faktura_id.unwrap()).await.unwrap(), "002/2026");
+        let (obrisan, faktura): (Option<String>, Option<i64>) =
+            sqlx::query_as("SELECT obrisan_at, faktura_id FROM servis WHERE id = ?").bind(b.servis_id).fetch_one(&pool).await.unwrap();
+        assert!(obrisan.is_some() && faktura.is_none());
+        let uplata: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM uplata WHERE servis_id = ?").bind(b.servis_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(uplata, 0);
+        // podsjetnik iz obrisanog servisa nestao, prvi je opet otvoren
+        let otvoreni: Vec<Option<i64>> = sqlx::query_scalar("SELECT iz_servisa_id FROM podsjetnik WHERE uradjen_servis_id IS NULL")
+            .fetch_all(&pool).await.unwrap();
+        assert_eq!(otvoreni, vec![Some(a.servis_id)]);
+        // ponovo upisan servis dobije isti broj
+        let c = sacuvaj_servis_u(&pool, servis(vid, "gotovina", 0.0, true)).await.unwrap();
+        assert_eq!(c.broj_fakture.as_deref(), Some("002/2026"));
     }
 
     /// U 2029. se vide fakture iz 2026: brojevi kreću od 001 svake godine, stare ostaju netaknute.

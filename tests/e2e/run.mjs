@@ -1114,6 +1114,10 @@ await korak("Obavijesti: obriši podsjetnik → nestane i sa vozila, ostane u hi
   const naRedu = await glavni().getByText(p.razlog, { exact: true }).count();
   if (naRedu !== 1 + aktivni[0].n) throw new Error(`„${p.razlog}“ se na vozilu vidi ${naRedu} puta`);
   await snimi("24b-obrisan-podsjetnik-na-vozilu");
+  const [{ klijent_id }] = await sql("SELECT klijent_id FROM vozilo WHERE id = ?", [p.vozilo_id]);
+  await idiSvjeze(`/klijent/${klijent_id}`);
+  await ocekuj(glavni().getByLabel("Obrisani podsjetnici").getByText(p.razlog), "obrisan podsjetnik i na profilu klijenta");
+  await idiSvjeze(`/vozilo/${p.vozilo_id}`);
   await historija.getByRole("button", { name: "Vrati" }).click();
   await toast("je vraćen u Obavijesti");
   await idiSvjeze("/obavijesti");
@@ -1227,6 +1231,41 @@ await korak("Ručna stavka kao dio (kom) → Po mjesecima „Dijelovi“; Stavke
   if (ispravljeno.dijelovi !== prije.dijelovi || ispravljeno.rad !== prije.rad + 90) throw new Error("ispravka nije prešla u Po mjesecima: " + JSON.stringify(ispravljeno));
   const [st2] = await sql("SELECT vrsta, jm FROM servis_stavka WHERE opis = 'Amortizer test'");
   if (st2.vrsta !== "rad" || st2.jm !== "kom") throw new Error("ispravka: " + JSON.stringify(st2));
+});
+
+await korak("Greška pri upisu: obriši zadnju fakturu i servis → novi servis dobije isti broj; povrat novca poslije storna", async () => {
+  const g = new Date().getFullYear();
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await dugme("+ Dijagnostika").click();
+  await dugme("Sačuvaj servis").click();
+  await toast("Upisano u knjigu");
+  const broj = await page.getByRole("heading", { name: new RegExp(`/${g}$`) }).innerText();
+  const [{ n: servisaPrije }] = await sql("SELECT COUNT(*) AS n FROM servis WHERE obrisan_at IS NULL");
+  await dugme("Obriši fakturu i servis (greška pri upisu)…").click();
+  await ocekuj(tekst(`Sljedeća faktura će ponovo dobiti broj ${broj}`), "objašnjenje brisanja");
+  await snimi("32-obrisi-zadnju-fakturu");
+  await dugme("Da, obriši fakturu i servis").click();
+  await toast(`Faktura ${broj} i servis su obrisani`);
+  const [{ n: servisaPoslije }] = await sql("SELECT COUNT(*) AS n FROM servis WHERE obrisan_at IS NULL");
+  if (servisaPoslije !== servisaPrije - 1) throw new Error("servis nije obrisan");
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await dugme("+ Dijagnostika").click();
+  await dugme("Sačuvaj servis").click();
+  await toast(`Faktura ${broj} je spremna`);
+  // starija faktura (113) se ne briše, samo stornira; poslije storna se upisuje povrat novca
+  await idiSvjeze("/servisi?tab=sve&q=" + encodeURIComponent(`113/${g}`));
+  await glavni().getByRole("button", { name: new RegExp(`^113\\/${g}`) }).click();
+  await ocekuj(page.getByRole("heading", { name: `113/${g}` }), "faktura 113");
+  if (await dugme("Obriši fakturu i servis").count()) throw new Error("starija faktura nudi brisanje");
+  await dugme("Novac je vraćen kupcu (124,00 KM)").click();
+  await toast("124,00 KM vraćeno kupcu");
+  await ocekuj(tekst("Vraćeno kupcu"), "povrat upisan");
+  const [f] = await sql("SELECT povrat_iznos FROM faktura WHERE broj = 113 AND godina = ?", [g]);
+  if (f.povrat_iznos !== 124) throw new Error("povrat: " + f.povrat_iznos);
 });
 
 // ── Historija (fakture i servisi kroz godine, prodana i obrisana vozila) ──

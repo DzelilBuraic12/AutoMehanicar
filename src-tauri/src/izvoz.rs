@@ -202,6 +202,23 @@ pub async fn izvjestaj_u(pool: &Pool<Sqlite>, godina: i64) -> Rezultat<Izvjestaj
     .fetch_all(pool)
     .await
     .map_err(greska)?;
+    // Povrat novca kupcu poslije storna — kao negativna uplata na dan povrata.
+    let povrati: Vec<(String, f64, String, String, Option<i64>, Option<i64>, Option<String>, String)> = sqlx::query_as(
+        "SELECT f.povrat_datum, -f.povrat_iznos, COALESCE(f.kupac_ime, k.ime), COALESCE(f.registracija, v.registracija),
+                f.broj, f.godina, f.status, 'Povrat novca kupcu'
+         FROM faktura f
+         JOIN servis s ON s.id = f.servis_id
+         JOIN vozilo v ON v.id = s.vozilo_id
+         JOIN klijent k ON k.id = COALESCE(s.klijent_id, v.klijent_id)
+         WHERE f.povrat_datum IS NOT NULL AND substr(f.povrat_datum, 1, 4) = ?",
+    )
+    .bind(&g)
+    .fetch_all(pool)
+    .await
+    .map_err(greska)?;
+    let mut u = u;
+    u.extend(povrati);
+    u.sort_by(|a, b| a.0.cmp(&b.0));
     let uplate = u
         .into_iter()
         .map(|(datum, iznos, kupac, registracija, broj, fg, status, opis)| UplataIzvjestaja {
@@ -414,7 +431,7 @@ mod testovi {
 
     async fn baza() -> Pool<Sqlite> {
         let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        for s in [crate::SHEMA_V1, crate::SHEMA_V2, crate::SHEMA_V4, crate::SHEMA_V5, crate::SHEMA_V6, crate::SHEMA_V7] {
+        for s in [crate::SHEMA_V1, crate::SHEMA_V2, crate::SHEMA_V4, crate::SHEMA_V5, crate::SHEMA_V6, crate::SHEMA_V7, crate::SHEMA_V8] {
             sqlx::raw_sql(s).execute(&pool).await.unwrap();
         }
         pool
