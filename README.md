@@ -38,7 +38,7 @@ Testiraju snimanje servisa, fakture, uplate, storno, brisanje, cijene, lozinku i
 |---|---|---|
 | Baza | `~/Library/Application Support/ba.arnel.servisna-knjiga/knjiga.db` | `%APPDATA%\ba.arnel.servisna-knjiga\knjiga.db` |
 | Postavke | isti folder, `postavke.json` | isti folder, `postavke.json` |
-| Rezervne kopije (zadano) | `~/Documents/Servisna knjiga/Kopije` | `Dokumenti\Servisna knjiga\Kopije` |
+| Rezervne kopije (zadano) | `~/Documents/Servisna knjiga/Kopije` | `C:\Servisna knjiga\Kopije` (stare kopije iz Dokumenata se same prenesu) |
 
 Kopija se pravi automatski pri pokretanju, zatvaranju i nakon izmjena; čuva se zadnjih 20, po jedna
 dnevno 60 dana i po jedna za svaki mjesec zauvijek (baza sa 5 godina rada je ~6 MB).

@@ -109,10 +109,47 @@ pub struct ListaKopija {
     pub usb_dostupan: bool,
 }
 
-/// Zadani folder: Dokumenti/Servisna knjiga/Kopije
-fn zadani_folder(app: &AppHandle) -> Rezultat<PathBuf> {
+/// Stari zadani folder (do verzije 0.3.4 i dalje na Macu): Dokumenti/Servisna knjiga/Kopije
+fn folder_u_dokumentima(app: &AppHandle) -> Rezultat<PathBuf> {
     let dok = app.path().document_dir().map_err(|e| e.to_string())?;
     Ok(dok.join("Servisna knjiga").join("Kopije"))
+}
+
+/// Windows: C:\Servisna knjiga\Kopije (lako se nađe, ne zavisi od korisnika).
+#[cfg(windows)]
+fn folder_na_disku_c() -> PathBuf {
+    let disk = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    PathBuf::from(format!("{disk}\\")).join("Servisna knjiga").join("Kopije")
+}
+
+/// Zadani folder: na Windowsu C:\Servisna knjiga\Kopije (ako se tu ne može pisati — Dokumenti),
+/// na Macu Dokumenti/Servisna knjiga/Kopije.
+fn zadani_folder(app: &AppHandle) -> Rezultat<PathBuf> {
+    #[cfg(windows)]
+    {
+        let c = folder_na_disku_c();
+        if std::fs::create_dir_all(&c).is_ok() {
+            return Ok(c);
+        }
+    }
+    folder_u_dokumentima(app)
+}
+
+/// Windows, prvo pokretanje nove verzije: kopije iz starog zadanog foldera (Dokumenti) se
+/// prekopiraju u C:\Servisna knjiga\Kopije, da sve bude na jednom mjestu. Stari fajlovi ostaju.
+pub fn prenesi_stare_kopije(app: &AppHandle) {
+    let (Ok(stari), Ok(novi)) = (folder_u_dokumentima(app), zadani_folder(app)) else { return };
+    if stari == novi || !stari.is_dir() {
+        return;
+    }
+    let Ok(fajlovi) = std::fs::read_dir(&stari) else { return };
+    let _ = std::fs::create_dir_all(&novi);
+    for f in fajlovi.flatten() {
+        let cilj = novi.join(f.file_name());
+        if f.path().is_file() && !cilj.exists() {
+            let _ = std::fs::copy(f.path(), cilj);
+        }
+    }
 }
 
 /// Folder iz postavki (`folder_kopija`), ili zadani.

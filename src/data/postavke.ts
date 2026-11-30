@@ -28,7 +28,7 @@ export type Postavke = {
   zapamcen_racunar: boolean;
   /** argon2 hash koda za oporavak (uklanja zaboravljenu lozinku); null = nema koda. */
   kod_oporavka_hash: string | null;
-  /** Folder za rezervne kopije; null = Dokumenti/Servisna knjiga/Kopije. */
+  /** Folder za rezervne kopije; null = zadani (Windows: C:\\Servisna knjiga\\Kopije, Mac: Dokumenti/Servisna knjiga/Kopije). */
   folder_kopija: string | null;
   /** Drugi folder za kopije (USB stik); null = samo glavni folder. */
   folder_kopija_usb: string | null;

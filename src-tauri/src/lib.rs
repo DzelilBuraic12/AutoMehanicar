@@ -276,6 +276,7 @@ pub fn run() {
         )
         // Nova verzija: kopija baze prije nego što je frontend otvori (i migracije je nadograde).
         .setup(|app| {
+            sistem::prenesi_stare_kopije(app.handle());
             sistem::kopija_prije_azuriranja(app.handle());
             Ok(())
         })

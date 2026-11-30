@@ -199,7 +199,8 @@ await korak("Novi servis: Sačuvaj → faktura 113/2026, djelimično plaćena", 
   await ocekuj(page.getByRole("heading", { name: "113/2026" }), "broj fakture");
   await ocekuj(tekst("Djelimično plaćena"), "status");
   await ocekuj(tekst("Uplaćeno 50,00 KM, ostalo 74,00 KM."), "uplaćeno/ostalo");
-  await ocekuj(tekst("Firma nije u sistemu PDV-a."), "napomena PDV");
+  if (await tekst("Firma nije u sistemu PDV-a.").count()) throw new Error("napomena o PDV-u ne smije biti na fakturi");
+  if (await glavni().getByText(/^broj \d{3}\/\d{4}$/).count()) throw new Error("broj fakture ne smije biti na papiru");
   await ocekuj(tekst("Reg. A12-B-345 · 190.500 km"), "vozilo i km na fakturi");
   await snimi("04-faktura");
 });

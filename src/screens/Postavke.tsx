@@ -729,7 +729,7 @@ function SekcijaKopija() {
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <RadioKartica
             izabrana={mjesto.vrsta === "zadano"}
-            naslov={NA_WINDOWSU ? "Dokumenti\\Servisna knjiga\\Kopije" : "Dokumenti/Servisna knjiga/Kopije"}
+            naslov={zadaniFolder || (NA_WINDOWSU ? "C:\\Servisna knjiga\\Kopije" : "Dokumenti/Servisna knjiga/Kopije")}
             opis="na ovom računaru"
             onClick={() => setMjesto({ vrsta: "zadano", putanja: "" })}
           />

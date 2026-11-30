@@ -3,7 +3,7 @@ import { NACIN_NA_FAKTURI, type FakturaDetalj } from "../data/upiti";
 import { fmtDatum, fmtKM, fmtKm, zaPolje } from "../lib/format";
 
 // A4 list fakture — README ekran 4. Na ekranu 620px; pri štampi se skalira na cijelu A4 stranu.
-// Nema PDV-a: „Firma nije u sistemu PDV-a.“, ukupno = zbir stavki.
+// Nema PDV-a: ukupno = zbir stavki (bez napomene o PDV-u na papiru).
 
 const SIVA = "#6F675B";
 const kolone = "22px minmax(0,1fr) 40px 32px 62px 70px";
@@ -138,7 +138,6 @@ export function FakturaA4({ f, firma }: { f: FakturaDetalj; firma: Firma }) {
           <span style={{ fontWeight: 700, fontSize: 11.5 }}>Ukupno za platiti</span>
           <span style={{ fontWeight: 700, fontSize: 15 }}>{fmtKM(f.iznos)} KM</span>
         </div>
-        <span style={{ color: SIVA, fontSize: 10, marginTop: 4 }}>Firma nije u sistemu PDV-a.</span>
       </div>
 
       <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 30 }}>
