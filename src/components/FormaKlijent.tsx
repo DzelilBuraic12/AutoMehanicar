@@ -17,7 +17,7 @@ type Props = {
 
 const RED_A: [Polje, string, string][] = [
   ["ime", "Ime i prezime ili firma", "npr. Amir Kovačević"],
-  ["telefon", "Telefon", "06x xxx xxx"],
+  ["telefon", "Telefon (ako ima)", "06x xxx xxx"],
   ["adresa", "Adresa", "ulica i mjesto"],
 ];
 const RED_B: [Polje, string, string][] = [
@@ -51,7 +51,7 @@ export function FormaKlijent({ voziloObavezno, pocetno = {}, onSacuvano, onOdust
 
   async function sacuvaj(potvrdjen = potvrdjenTelefon) {
     const saVozilom = voziloObavezno || !!v.registracija.trim() || !!v.model.trim();
-    const potrebno: [Polje, string][] = [["ime", "ime"], ["telefon", "telefon"]];
+    const potrebno: [Polje, string][] = [["ime", "ime"]];
     if (saVozilom) potrebno.push(["model", "marku i model"]);
     const fali = potrebno.filter(([p]) => !v[p].trim()).map(([, l]) => l);
     if (fali.length) {

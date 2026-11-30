@@ -504,7 +504,7 @@ function NoviTermin({ voziloId, opis: pocetniOpis, onZatvori }: { voziloId: numb
           <Tablica reg={v.registracija} velicina="srednjaVelika" />
           <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
             <span style={{ fontSize: 16, fontWeight: 600 }}>{v.model}</span>
-            <span style={{ fontSize: 14, color: "var(--prigusen)" }}>{v.ime} · {v.telefon}</span>
+            <span style={{ fontSize: 14, color: "var(--prigusen)" }}>{[v.ime, v.telefon].filter(Boolean).join(" · ")}</span>
           </span>
           <button className="dugme-sekundarno" style={{ height: 38, fontSize: 14.5 }} onClick={() => setVozilo(null)}>Promijeni vozilo</button>
         </div>

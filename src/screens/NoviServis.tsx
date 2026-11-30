@@ -305,7 +305,7 @@ export function NoviServis() {
             <div className={s.izabranoTekst}>
               <span className={s.izabranoModel}>{vozilo.model}</span>
               <span className={s.izabranoSub}>
-                {vozilo.ime} · {vozilo.telefon} ·{" "}
+                {[vozilo.ime, vozilo.telefon].filter(Boolean).join(" · ")} ·{" "}
                 {vozilo.zadnji_datum ? `zadnji servis ${fmtDatum(vozilo.zadnji_datum)}` : "prvi put kod nas"}
               </span>
             </div>

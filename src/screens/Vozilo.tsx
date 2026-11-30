@@ -93,7 +93,7 @@ export function Vozilo() {
             <button className={s.linkVlasnik} onClick={() => navigate(`/klijent/${v.klijent_id}`)}>{v.ime}</button>
             <span style={{ fontSize: 16, color: "var(--tekst-2)", display: "flex", alignItems: "center", gap: 7 }}>
               <Ikona ime="phone" velicina={15} style={{ color: "var(--labela)" }} />
-              {v.telefon}
+              {v.telefon || "nema broja telefona"}
             </span>
           </div>
 
@@ -359,7 +359,7 @@ function NoviVlasnik({ v, onZatvori }: { v: VoziloDetalj; onZatvori: () => void 
               style={{ justifyContent: "flex-start", textAlign: "left" }}
               onClick={() => setIzabran({ id: k.id, ime: k.ime })}
             >
-              {k.ime} · {k.telefon}
+              {[k.ime, k.telefon].filter(Boolean).join(" · ")}
             </button>
           ))}
           {qn && pronadjeni.length === 0 && <span className={s.potvrdaTekst}>Nema klijenta „{q.trim()}“.</span>}

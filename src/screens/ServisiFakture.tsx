@@ -348,7 +348,7 @@ function KoNijePlatio({ dugovi }: { dugovi: ServisURedu[] }) {
             <div className={s.dugZaglavlje}>
               <div className={s.kolona} style={{ flex: 1, gap: 2 }}>
                 <button className={s.dugIme} onClick={() => navigate(`/klijent/${kid}`)}>{prvi.ime}</button>
-                <span className={s.vlasnik}>{prvi.telefon} · duguje od {fmtDatum(najstariji)}</span>
+                <span className={s.vlasnik}>{prvi.telefon ? `${prvi.telefon} · ` : ""}duguje od {fmtDatum(najstariji)}</span>
               </div>
               <span className={s.dugSuma}>
                 {fmtKM(ukupno)} <span style={{ fontSize: 16, color: "var(--prigusen)" }}>KM</span>

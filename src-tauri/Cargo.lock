@@ -3857,7 +3857,7 @@ dependencies = [
 
 [[package]]
 name = "servisna-knjiga"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "argon2",
  "printers",

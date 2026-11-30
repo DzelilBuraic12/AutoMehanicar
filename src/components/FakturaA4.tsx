@@ -1,6 +1,6 @@
 import type { Firma } from "../data/postavke";
 import { NACIN_NA_FAKTURI, type FakturaDetalj } from "../data/upiti";
-import { fmtBrojFakture, fmtDatum, fmtKM, fmtKm, zaPolje } from "../lib/format";
+import { fmtDatum, fmtKM, fmtKm, zaPolje } from "../lib/format";
 
 // A4 list fakture — README ekran 4. Na ekranu 620px; pri štampi se skalira na cijelu A4 stranu.
 // Nema PDV-a: „Firma nije u sistemu PDV-a.“, ukupno = zbir stavki.
@@ -57,19 +57,13 @@ export function FakturaA4({ f, firma }: { f: FakturaDetalj; firma: Firma }) {
       <div
         style={{
           display: "flex",
-          justifyContent: "space-between",
+          justifyContent: "flex-end",
           alignItems: "flex-end",
           gap: 20,
           borderTop: "1px solid var(--tekst)",
           paddingTop: 18,
         }}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span style={{ fontFamily: "var(--font-naslov)", fontSize: 32, fontWeight: 500, lineHeight: 1 }}>Faktura</span>
-          <span style={{ fontSize: 13 }}>
-            broj <b>{fmtBrojFakture(f.broj, f.godina)}</b>
-          </span>
-        </div>
         <div style={{ display: "grid", gridTemplateColumns: "auto auto", gap: "2px 16px", fontSize: 10.5 }}>
           <span style={{ color: SIVA }}>Datum izdavanja</span>
           <span style={{ textAlign: "right" }}>{fmtDatum(f.datum)}</span>
@@ -150,7 +144,7 @@ export function FakturaA4({ f, firma }: { f: FakturaDetalj; firma: Firma }) {
       <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 30 }}>
         {firma.ziro && (
           <span style={{ fontSize: 10.5, color: "var(--tekst-2)" }}>
-            Uplatu izvršiti na žiro račun <b>{firma.ziro}</b>. Kao poziv na broj navedite broj fakture.
+            Uplatu izvršiti na žiro račun <b>{firma.ziro}</b>.
           </span>
         )}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 60 }}>

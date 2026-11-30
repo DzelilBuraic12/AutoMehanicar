@@ -252,7 +252,7 @@ function RedPoziva({ p }: { p: Poziv }) {
       <div className={s.pozivRed}>
         <div className={s.kolona} style={{ opacity: zatamni }}>
           <button className={s.linkIme} onClick={() => navigate(`/klijent/${p.klijent_id}`)}>{p.ime}</button>
-          <span className={s.telefon}>{p.telefon}</span>
+          <span className={s.telefon}>{p.telefon || "nema broja"}</span>
         </div>
         <button className={s.linkVozilo} style={{ opacity: zatamni }} onClick={() => navigate(`/vozilo/${p.vozilo_id}`)}>
           <span>{p.model}</span>

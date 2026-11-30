@@ -106,7 +106,7 @@ export function Klijent() {
           )}
           <div className={s.podatak}>
             <span className={s.podatakLabela}>Telefon</span>
-            <span className={s.velikiBroj} style={{ fontSize: 27, lineHeight: 1.2 }}>{k.telefon}</span>
+            <span className={s.velikiBroj} style={{ fontSize: 27, lineHeight: 1.2 }}>{k.telefon || "—"}</span>
           </div>
           {!obrisan && <ZakazaniTermini klijentId={k.id} zaVozilo={k.vozila.length === 1 ? k.vozila[0].id : undefined} />}
           {k.adresa && (
@@ -141,8 +141,8 @@ function UrediKlijenta({ k, onZatvori }: { k: KlijentDetalj; onZatvori: () => vo
   const promijeni = (p: PoljeKlijenta, val: string) => setF({ ...f, [p]: val });
 
   async function sacuvaj() {
-    if (!f.ime.trim() || !f.telefon.trim()) {
-      setGreska("Ime i telefon moraju biti upisani.");
+    if (!f.ime.trim()) {
+      setGreska("Ime mora biti upisano.");
       return;
     }
     await urediKlijenta(k.id, f);

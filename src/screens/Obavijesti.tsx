@@ -271,7 +271,7 @@ function Red({ p, onKlik }: { p: Poziv; onKlik: () => void }) {
       </span>
       <span className={s.kolona}>
         <span>{p.ime}</span>
-        <span className={s.vlasnik}>{p.telefon}</span>
+        <span className={s.vlasnik}>{p.telefon || "nema broja telefona"}</span>
       </span>
       <span><Tablica reg={p.registracija} velicina="mala" /></span>
       {pitaBrisanje ? (
