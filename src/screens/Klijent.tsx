@@ -214,7 +214,7 @@ function UrediKlijenta({ k, onZatvori }: { k: KlijentDetalj; onZatvori: () => vo
 
 type PoljeNovogVozila = "registracija" | "model" | "godiste" | "sasija";
 const POLJA_VOZILA: PoljeDef<PoljeNovogVozila>[] = [
-  ["registracija", "Registracija", "A12-B-345"],
+  ["registracija", "Registracija (ako ima)", "A12-B-345"],
   ["model", "Marka i model", "npr. VW Golf 6 1.9 TDI"],
   ["godiste", "Godište", "2012"],
   ["sasija", "Broj šasije (VIN)", "17 znakova"],
@@ -226,11 +226,8 @@ function DodajVozilo({ k, onZatvori }: { k: KlijentDetalj; onZatvori: () => void
   const [greska, setGreska] = useState("");
 
   async function sacuvaj() {
-    const fali = ([["registracija", "registraciju"], ["model", "marku i model"]] as const)
-      .filter(([p]) => !f[p].trim())
-      .map(([, l]) => l);
-    if (fali.length) {
-      setGreska(`Upišite još ${fali.join(" i ")}.`);
+    if (!f.model.trim()) {
+      setGreska("Upišite još marku i model.");
       return;
     }
     const god = parseInt(f.godiste, 10);
@@ -242,7 +239,7 @@ function DodajVozilo({ k, onZatvori }: { k: KlijentDetalj; onZatvori: () => void
     }
     osvjezi();
     onZatvori();
-    toast(`${f.registracija.trim().toUpperCase()} je dodano kod ${k.ime}.`);
+    toast(`${f.registracija.trim().toUpperCase() || f.model.trim()} je dodano kod ${k.ime}.`);
   }
 
   return (

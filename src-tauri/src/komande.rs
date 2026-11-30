@@ -126,6 +126,10 @@ pub async fn provjeri_registraciju(
     ex: impl sqlx::Executor<'_, Database = Sqlite>,
     registracija: &str,
 ) -> Rezultat<()> {
+    // Vozilo bez tablica (novo, uvoz, probne) — nema sa čim porediti.
+    if kljuc_registracije(registracija).is_empty() {
+        return Ok(());
+    }
     let vlasnik: Option<String> = sqlx::query_scalar(
         "SELECT k.ime FROM vozilo v JOIN klijent k ON k.id = v.klijent_id
          WHERE v.obrisan_at IS NULL AND REPLACE(REPLACE(UPPER(v.registracija), '-', ''), ' ', '') = ?
@@ -1416,6 +1420,26 @@ mod testovi {
         // poslije brisanja vlasnika ista tablica se može ponovo upisati (vozilo prodano)
         obrisi_klijenta_u(&pool, 1).await.unwrap();
         assert!(dodaj_klijenta_u(&pool, novi("A12-B-345")).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn vozilo_bez_registracije_moze_vise_puta() {
+        let pool = baza().await;
+        for (ime, tel) in [("Prvi", "061"), ("Drugi", "062")] {
+            let k = NoviKlijent {
+                ime: ime.into(),
+                telefon: tel.into(),
+                adresa: "".into(),
+                vozilo: Some(NovoVozilo { registracija: " ".into(), model: "Golf 8".into(), godiste: None, sasija: "".into() }),
+            };
+            let r = dodaj_klijenta_u(&pool, k).await.unwrap();
+            let v = r.vozilo_id.unwrap();
+            sacuvaj_servis_u(&pool, servis(v, "gotovina", 0.0, false)).await.unwrap();
+        }
+        let reg: Vec<String> = sqlx::query_scalar("SELECT registracija FROM vozilo").fetch_all(&pool).await.unwrap();
+        assert_eq!(reg, vec!["", ""]);
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM servis").fetch_one(&pool).await.unwrap();
+        assert_eq!(n, 2);
     }
 
     #[tokio::test]

@@ -21,7 +21,7 @@ const RED_A: [Polje, string, string][] = [
   ["adresa", "Adresa", "ulica i mjesto"],
 ];
 const RED_B: [Polje, string, string][] = [
-  ["registracija", "Registracija", "A12-B-345"],
+  ["registracija", "Registracija (ako ima)", "A12-B-345"],
   ["model", "Marka i model", "npr. VW Golf 6 1.9 TDI"],
   ["godiste", "Godište", "2012"],
   ["sasija", "Broj šasije (VIN)", "17 znakova"],
@@ -50,9 +50,9 @@ export function FormaKlijent({ voziloObavezno, pocetno = {}, onSacuvano, onOdust
   const postavi = (p: Polje) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [p]: e.target.value });
 
   async function sacuvaj(potvrdjen = potvrdjenTelefon) {
-    const saVozilom = voziloObavezno || !!v.registracija.trim();
+    const saVozilom = voziloObavezno || !!v.registracija.trim() || !!v.model.trim();
     const potrebno: [Polje, string][] = [["ime", "ime"], ["telefon", "telefon"]];
-    if (saVozilom) potrebno.push(["registracija", "registraciju"], ["model", "marku i model"]);
+    if (saVozilom) potrebno.push(["model", "marku i model"]);
     const fali = potrebno.filter(([p]) => !v[p].trim()).map(([, l]) => l);
     if (fali.length) {
       setGreska(`Upišite još ${fali.join(", ")}.`);
@@ -97,7 +97,7 @@ export function FormaKlijent({ voziloObavezno, pocetno = {}, onSacuvano, onOdust
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
         <span style={{ fontSize: 15.5, fontWeight: 600 }}>Novi klijent i vozilo</span>
         <span style={{ fontSize: 13.5, color: "var(--labela)" }}>
-          {voziloObavezno ? "Godište i broj šasije nisu obavezni" : "Vozilo možete dodati i kasnije"}
+          {voziloObavezno ? "Registracija, godište i šasija nisu obavezni" : "Vozilo možete dodati i kasnije"}
         </span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.2fr) 160px minmax(0,1.3fr)", gap: 14 }}>

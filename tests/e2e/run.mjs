@@ -258,7 +258,7 @@ await korak("Novi klijent iz Novog servisa + slobodna stavka + bez fakture", asy
   const ime = page.getByPlaceholder("npr. Amir Kovačević");
   if ((await ime.inputValue()) !== "Haris Testić") throw new Error("ime nije popunjeno: " + (await ime.inputValue()));
   await dugme("Dodaj i nastavi").click();
-  await ocekuj(tekst("Upišite još telefon, registraciju, marku i model."), "validacija");
+  await ocekuj(tekst("Upišite još telefon, marku i model."), "validacija");
   await page.getByPlaceholder("06x xxx xxx").fill("061 999 888");
   await page.getByPlaceholder("A12-B-345").fill("t99-x-111");
   await page.getByPlaceholder("npr. VW Golf 6 1.9 TDI").fill("Fiat Panda 1.2");
@@ -299,6 +299,14 @@ await korak("Klijent: uredi napomenu, dodaj vozilo, obriši klijenta", async () 
   await page.getByPlaceholder("npr. VW Golf 6 1.9 TDI").fill("Renault Kangoo");
   await glavni().getByRole("button", { name: "Dodaj vozilo" }).last().click();
   await toast("K11-A-222 je dodano kod Haris Testić");
+  // vozilo bez tablica (novo / uvoz): registracija nije obavezna, i dva takva se mogu upisati
+  for (const model of ["Škoda Octavia (nova)", "Dacia Duster (uvoz)"]) {
+    await dugme("Dodaj vozilo").click();
+    await page.getByPlaceholder("npr. VW Golf 6 1.9 TDI").fill(model);
+    await glavni().getByRole("button", { name: "Dodaj vozilo" }).last().click();
+    await toast(`${model} je dodano kod Haris Testić`);
+  }
+  await ocekuj(glavni().getByText("bez tablica").first(), "vozilo bez tablica");
   await snimi("08-klijent");
   await dugme("Uredi").first().click();
   await dugme("Obriši klijenta…").click();

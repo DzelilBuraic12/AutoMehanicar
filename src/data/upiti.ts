@@ -604,6 +604,7 @@ export async function urediKlijenta(id: number, p: { ime: string; telefon: strin
 
 /** Ista tablica ne smije biti na dva vozila (isto pravilo kao provjeri_registraciju u Rustu). */
 async function provjeriRegistraciju(registracija: string, osimVozila?: number) {
+  if (!registracija.replace(/[\s-]/g, "")) return; // vozilo bez tablica
   const d = await db();
   const [v] = await d.select<{ ime: string }[]>(
     `SELECT k.ime FROM vozilo v JOIN klijent k ON k.id = v.klijent_id

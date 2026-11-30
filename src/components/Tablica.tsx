@@ -11,6 +11,28 @@ const VELICINE = {
 
 export function Tablica({ reg, velicina = "srednja" }: { reg: string; velicina?: keyof typeof VELICINE }) {
   const v = VELICINE[velicina];
+  if (!reg.trim()) {
+    // Vozilo bez tablica (novo, uvoz, probne): isprekidan okvir, bez plave trake.
+    return (
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          height: v.h,
+          padding: v.pad,
+          border: `${v.okvir}px dashed var(--labela)`,
+          borderRadius: v.radius,
+          flex: "none",
+          color: "var(--labela)",
+          fontSize: Math.round(v.font * 0.72),
+          fontWeight: 500,
+          whiteSpace: "nowrap",
+        }}
+      >
+        bez tablica
+      </span>
+    );
+  }
   return (
     <span
       style={{

@@ -229,7 +229,7 @@ function Red({ p, onKlik }: { p: Poziv; onKlik: () => void }) {
       return toast(String(err));
     }
     osvjezi();
-    toast(`Podsjetnik „${p.razlog}“ za ${p.ime} (${p.registracija}) je obrisan. Ostaje u historiji vozila.`);
+    toast(`Podsjetnik „${p.razlog}“ za ${p.ime} (${p.registracija || "bez tablica"}) je obrisan. Ostaje u historiji vozila.`);
   }
   const link = { border: "none", background: "transparent", padding: 0, fontSize: 13, cursor: "pointer", textDecoration: "underline" } as const;
   const malo = { height: 30, padding: "0 10px", fontSize: 13.5 } as const;

@@ -104,7 +104,7 @@ export function Klijenti() {
               <span className={s.jako} style={{ fontSize: 15.5 }}>{k.ime}</span>
               <span className={s.sporedno}>{k.telefon}</span>
               <span className={s.tablice}>
-                {k.registracije?.split("|").map((r) => <Tablica key={r} reg={r} velicina="mala" />)}
+                {k.registracije?.split("|").map((r, i) => <Tablica key={i} reg={r} velicina="mala" />)}
               </span>
               <span className={s.sporedno}>{k.zadnji_datum ? fmtDatum(k.zadnji_datum) : "—"}</span>
               <Ikona ime="chevron" velicina={16} style={{ color: "var(--chevron)" }} />

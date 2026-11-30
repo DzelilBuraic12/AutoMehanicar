@@ -64,7 +64,7 @@ export function BiracVozila({ vozila, pocetniUpit = "", onIzbor, nastavak }: Pro
               osvjezi();
               setNoviKlijent(null);
               if (r.vozilo_id) onIzbor(r.vozilo_id);
-              toast(`${r.ime} i ${r.registracija} su upisani u knjigu. ${nastavak}`);
+              toast(`${r.ime} i ${r.registracija || "vozilo"} su upisani u knjigu. ${nastavak}`);
             }}
           />
         ) : (

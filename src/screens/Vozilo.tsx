@@ -47,7 +47,7 @@ export function Vozilo() {
 
       <div className={s.zaglavlje}>
         <div className={s.zaglavljeLijevo}>
-          <Tablica reg={v.registracija} velicina="velika" />
+          <Tablica reg={v.registracija || v.model} velicina="velika" />
           <div className={s.naslovBlok}>
             <h1 style={{ fontSize: 34 }}>{v.model}</h1>
             <span className={s.meta}>{meta}</span>
@@ -219,8 +219,8 @@ function UrediVozilo({ v, onZatvori }: { v: VoziloDetalj; onZatvori: () => void 
   const [pitaBrisanje, setPitaBrisanje] = useState(false);
 
   async function sacuvaj() {
-    if (!f.registracija.trim() || !f.model.trim()) {
-      setGreska("Registracija i marka moraju biti upisani.");
+    if (!f.model.trim()) {
+      setGreska("Marka i model moraju biti upisani.");
       return;
     }
     const god = parseInt(f.godiste, 10);
@@ -251,7 +251,7 @@ function UrediVozilo({ v, onZatvori }: { v: VoziloDetalj; onZatvori: () => void 
     }
     osvjezi();
     navigate(`/klijent/${v.klijent_id}`);
-    toast(`${v.registracija} je obrisano. Servisi ostaju u historiji.`);
+    toast(`${v.registracija || v.model} je obrisano. Servisi ostaju u historiji.`);
   }
 
   return (
@@ -284,7 +284,7 @@ function UrediVozilo({ v, onZatvori }: { v: VoziloDetalj; onZatvori: () => void 
       {pitaBrisanje && (
         <div className={s.potvrda}>
           <span className={s.potvrdaTekst}>
-            Obrisati vozilo {v.registracija} iz knjige? Servisi koje je imalo ostaju u historiji, a zakazani
+            Obrisati vozilo {v.registracija || v.model} iz knjige? Servisi koje je imalo ostaju u historiji, a zakazani
             termini ovog vozila se otkazuju.
           </span>
           <button className={`dugme-primarno ${s.dugmeObrisi}`} onClick={obrisi}>Da, obriši</button>
@@ -323,20 +323,20 @@ function NoviVlasnik({ v, onZatvori }: { v: VoziloDetalj; onZatvori: () => void 
     }
     osvjezi();
     onZatvori();
-    toast(`${v.registracija} je sada kod ${izabran.ime}. Servisna knjiga je prešla sa vozilom.`);
+    toast(`${v.registracija || v.model} je sada kod ${izabran.ime}. Servisna knjiga je prešla sa vozilom.`);
     navigate(`/vozilo/${v.id}`);
   }
 
   return (
     <div className={s.potvrda} style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
       <span className={s.potvrdaTekst}>
-        Novi vlasnik vozila {v.registracija} (sada: {v.ime}). Ako novog vlasnika još nema u knjizi, prvo ga dodajte u
+        Novi vlasnik vozila {v.registracija || v.model} (sada: {v.ime}). Ako novog vlasnika još nema u knjizi, prvo ga dodajte u
         Klijenti → Novi klijent.
       </span>
       {izabran ? (
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <span className={s.potvrdaTekst}>
-            Prebaciti {v.registracija} na <b>{izabran.ime}</b>? Servisna knjiga ide sa vozilom, a stare fakture ostaju
+            Prebaciti {v.registracija || v.model} na <b>{izabran.ime}</b>? Servisna knjiga ide sa vozilom, a stare fakture ostaju
             na ime {v.ime}.
           </span>
           <button className="dugme-primarno" onClick={prebaci}>Da, prebaci</button>

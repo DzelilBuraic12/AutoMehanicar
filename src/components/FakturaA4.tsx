@@ -91,7 +91,7 @@ export function FakturaA4({ f, firma }: { f: FakturaDetalj; firma: Firma }) {
         <Okvir
           naslov="VOZILO"
           glavno={f.model}
-          sporedno={`Reg. ${f.registracija}${f.km ? ` · ${fmtKm(f.km)} km` : ""}`}
+          sporedno={`${f.registracija ? `Reg. ${f.registracija}` : "Bez registracije"}${f.km ? ` · ${fmtKm(f.km)} km` : ""}`}
         />
       </div>
 
