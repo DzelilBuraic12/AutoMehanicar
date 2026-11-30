@@ -710,8 +710,8 @@ function SekcijaKopija() {
         </div>
       </Red>
       <span style={{ fontSize: 14, color: "var(--labela)", marginTop: -4 }}>
-        Kopija se pravi sama: pri pokretanju, pri zatvaranju i nakon izmjena (najviše jednom u 5 minuta), a na USB
-        stik i čim ga priključite. Čuva se zadnjih 20 kopija, po jedna za svaki dan unazad 60 dana i po jedna za svaki
+        Svaka izmjena (servis, uplata…) je u bazi čim je sačuvate. Rezervna kopija se pravi sama: odmah nakon svake
+        izmjene, pri pokretanju i pri zatvaranju, a na USB stik i čim ga priključite. Čuva se zadnjih 20 kopija, po jedna za svaki dan unazad 60 dana i po jedna za svaki
         mjesec zauvijek. U kopiji su i podaci firme i lozinka, pa se na novom računaru vrati sve odjednom.
       </span>
 

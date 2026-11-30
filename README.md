@@ -87,7 +87,8 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
   još nisu zvani. Stranica Obavijesti pokazuje i već zvane i one kojima rok tek dolazi.
 - Poziv „Dolazi“ važi dok termin ne prođe (bez termina 14 dana); otkazan termin vraća klijenta na zvanje.
 - Lozinka: pri postavljanju se dobije kod za oporavak („Zaboravili ste lozinku?“ na prijavi).
-- Rezervne kopije: pri pokretanju, pri zatvaranju i nakon izmjena (najviše jednom u 5 min), u glavni
+- Rezervne kopije: pri pokretanju, pri zatvaranju i odmah nakon svake izmjene (2 s, da servis + faktura
+  budu jedna kopija), u glavni
   folder i u drugi folder (USB stik) ako je priključen. Čuva se zadnjih 20 + po jedna dnevno 60 dana
   + po jedna mjesečna zauvijek. Ako stik nije bio priključen, kopija se na njega napravi sama čim se
   priključi (provjera svake minute); Pregled upozorava kad stik nije dobio kopiju 3+ dana.

@@ -1008,18 +1008,32 @@ await korak("Kopije: USB nije priključen → kopija samo na računaru, bez gre�
   dijalog = null;
 });
 
-await korak("Kopije: automatska kopija nakon izmjene", async () => {
-  const prije = (await pozoviMost("lista_kopija", { usb: USB })).glavne[0].putanja;
-  await page.evaluate(() => (window.__RAZMAK_KOPIJE_MS = 0));
+await korak("Kopije: kopija odmah nakon sačuvanog servisa (i nakon izmjene u Postavkama)", async () => {
+  const zadnja = async () => (await pozoviMost("lista_kopija", { usb: USB })).glavne[0].putanja;
+  const prije = await zadnja();
   await glavni().getByLabel("Naziv servisa").fill("Autoservis Arnel");
   await glavni().getByLabel("Naziv servisa").blur();
   await toast("Podaci o servisu su sačuvani");
-  await page.waitForTimeout(4500);
-  await page.evaluate(() => delete window.__RAZMAK_KOPIJE_MS);
+  await page.waitForTimeout(4000);
   const l = await pozoviMost("lista_kopija", { usb: USB });
-  if (l.glavne[0].putanja === prije || l.glavne[0].vrsta !== "promjena") throw new Error("nema automatske kopije: " + JSON.stringify(l.glavne[0]));
-  if (l.usb[0].putanja.split("/").at(-1) !== l.glavne[0].putanja.split("/").at(-1)) throw new Error("automatska kopija nije na USB-u");
-  if (l.glavne.length > 20) throw new Error("čuva se više od 20 kopija istog dana: " + l.glavne.length);
+  if (l.glavne[0].putanja === prije || l.glavne[0].vrsta !== "promjena") throw new Error("nema kopije nakon izmjene: " + JSON.stringify(l.glavne[0]));
+  if (l.usb[0].putanja.split("/").at(-1) !== l.glavne[0].putanja.split("/").at(-1)) throw new Error("kopija nije na USB-u");
+  // sačuvan servis → kopija za par sekundi, bez čekanja 5 minuta
+  const poslijePostavki = await zadnja();
+  await page.waitForTimeout(1100); // kopije se razlikuju po sekundi u nazivu
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  await dugme("+ Dijagnostika").click();
+  await dugme("Sačuvaj servis").click();
+  await toast("Upisano u knjigu");
+  const [{ id: servisId }] = await sql("SELECT MAX(id) AS id FROM servis");
+  await page.waitForTimeout(4000);
+  const k = await zadnja();
+  if (k === poslijePostavki) throw new Error("nema kopije nakon sačuvanog servisa");
+  const uKopiji = execFileSync("sqlite3", [k, `SELECT COUNT(*) FROM servis WHERE id = ${servisId}`]).toString().trim();
+  if (uKopiji !== "1") throw new Error("sačuvani servis nije u kopiji");
+  if ((await pozoviMost("lista_kopija", { usb: USB })).glavne.length > 20) throw new Error("čuva se više od 20 kopija istog dana");
 });
 
 await korak("Kopije: USB utaknut poslije → kopija se sama napravi; upozorenje na Pregledu dok ga nema", async () => {

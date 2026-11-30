@@ -23,12 +23,12 @@ export const listaKopija = () => invoke<ListaKopija>("lista_kopija");
 export const vratiKopiju = (putanja: string) => invoke<Record<string, unknown> | null>("vrati_kopiju", { putanja });
 
 // ── Automatske kopije ──
-// Pri pokretanju, pri zatvaranju (Rust) i nakon izmjena: najviše jednom u RAZMAK minuta,
-// a izmjena unutar tog vremena dobije kopiju čim razmak istekne (ništa se ne preskače).
-const RAZMAK_MS = 5 * 60_000;
+// Pri pokretanju, pri zatvaranju (Rust) i odmah nakon svake izmjene (sačuvan servis, uplata, storno…).
+// Čeka se ODGODA_MS da izmjene koje idu zajedno (servis + faktura + uplata, više polja u Postavkama)
+// završe u jednoj kopiji. Sama izmjena je u bazi na disku čim je sačuvana (SQLite, synchronous=FULL).
+const ODGODA_MS = 2000;
 let zadnjaKopija = 0;
 let zakazana: ReturnType<typeof setTimeout> | null = null;
-let zakazanoZa = 0;
 
 export async function napraviKopiju(vrsta: "pokretanje" | "rucna" | "promjena" | "usb") {
   zadnjaKopija = Date.now();
@@ -40,15 +40,11 @@ export async function napraviKopiju(vrsta: "pokretanje" | "rucna" | "promjena" |
 /** Poziva se nakon svake izmjene (osvjezi). */
 export function kopijaNakonPromjene() {
   if (!zadnjaKopija) return; // prije prve kopije (pri pokretanju) nema čega
-  const razmak = (globalThis as { __RAZMAK_KOPIJE_MS?: number }).__RAZMAK_KOPIJE_MS ?? RAZMAK_MS;
-  const kada = Math.max(Date.now() + 3000, zadnjaKopija + razmak);
-  if (zakazana && zakazanoZa <= kada) return; // već zakazana, i to ranije
   if (zakazana) clearTimeout(zakazana);
-  zakazanoZa = kada;
   zakazana = setTimeout(() => {
     zakazana = null;
     napraviKopiju("promjena").catch((e) => console.error("Kopija nakon izmjene:", e));
-  }, kada - Date.now());
+  }, ODGODA_MS);
 }
 
 // ── USB stik: kopija čim se priključi ──
