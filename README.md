@@ -68,8 +68,15 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
 - Cijena stavke je cijena CIJELE stavke: količina je samo informacija i ne množi cijenu (od 0.4.0;
   stare stavke imaju `iznos = količina × cijena`, pa se stare fakture ne mijenjaju). Sume se uvijek
   računaju iz `servis_stavka.iznos`. Iz cjenovnika se ponudi cijena × zadana količina.
-- Ručno upisana stavka na Novom servisu ulazi u cjenovnik (ako tog naziva nema), da se ponudi sljedeći put.
-- Faktura može imati napomenu (npr. garancija), upisuje se na Novom servisu ili poslije na fakturi.
+- Ručno upisana stavka na Novom servisu ulazi u cjenovnik (ako tog naziva nema), da se ponudi sljedeći put —
+  tek kad se servis sačuva i samo sa izabranom jedinicom. Jedinica određuje vrstu: usl./h = rad,
+  kom/l/set/par = dio; nesklad ili prazna jedinica se odbija i u Rustu (`sacuvaj_servis`).
+  „Stavke → Upisane ručno → rad/dio“ ispravlja vrstu u svim servisima i u cjenovniku.
+- Faktura na papiru: bez naslova „Faktura“, broja i napomene o PDV-u (broj se vidi u aplikaciji i u
+  izvještaju za knjigovođu). Može imati napomenu (npr. garancija) ispod iznosa — upisuje se na Novom
+  servisu ili poslije na ekranu fakture.
+- Klijent: obavezno samo ime (telefon nije). Vozilo: obavezna marka/model; registracija nije
+  (prikaz „bez tablica“); ista registracija ne može biti na dva neobrisana vozila.
 - Izdana faktura se stornira; samo ZADNJA izdana faktura u godini se može obrisati (greška pri upisu, prije
   nego što je data kupcu) — briše se sa servisom, a sljedeća faktura dobije isti broj, pa nema rupe.
   Poslije storna plaćene fakture upisuje se povrat novca kupcu (ide u izvještaj kao negativna uplata). Brojevi redom, od 001 svake godine; faktura se uvijek
