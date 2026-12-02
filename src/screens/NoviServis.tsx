@@ -46,6 +46,9 @@ const BRZI_ROKOVI: [number, string][] = [
 /** Razlika od zadnje kilometraže preko koje tražimo potvrdu (vjerovatno cifra viška). */
 const SUMNJIV_SKOK_KM = 100_000;
 
+/** Cijena cijele stavke iz cjenovnika: cijena × zadana količina (npr. 4,5 l × 14 KM). */
+const cijenaStavke = (x: StavkaSifarnika) => Math.round(x.cijena * (x.zadana_kolicina || 1) * 100) / 100;
+
 /** Fokus i oznaka polja stavke (npr. cijena nove ručne stavke ili polje sa greškom). */
 function fokusirajPolje(id: string) {
   const el = document.getElementById(id);
@@ -81,6 +84,8 @@ export function NoviServis() {
   /** Podsjetnici koje je korisnik sam dodao („klijent treba doći zbog …“). */
   const [vlastiti, setVlastiti] = useState<VlastitiPodsjetnik[]>([]);
   const [napraviFakturu, setNapraviFakturu] = useState(true);
+  /** Napomena ispod iznosa na fakturi (npr. garancija). */
+  const [napomena, setNapomena] = useState("");
   const danas = isoDatum();
   const [snima, setSnima] = useState(false);
   const datumRef = useRef<HTMLInputElement>(null);
@@ -103,7 +108,8 @@ export function NoviServis() {
           vrsta: x.vrsta,
           jm: x.jm,
           kol: zaPolje(x.zadana_kolicina),
-          cijena: zaPolje(x.cijena, 2),
+          // Cijena je za cijelu stavku: iz cjenovnika za zadanu količinu (npr. 4,5 l ulja).
+          cijena: zaPolje(cijenaStavke(x), 2),
         },
       ];
     });
@@ -131,7 +137,7 @@ export function NoviServis() {
   /** Cijena iz cjenovnika ako je korisnik za ovaj servis upisao drugu (cjenovnik se ne mijenja). */
   const cijenaIzCjenovnika = (i: StavkaUnos): number | null => {
     const x = i.stavka_id ? sif.find((q) => q.id === i.stavka_id) : undefined;
-    return x && i.cijena.trim() && Math.abs(parseBroj(i.cijena) - x.cijena) > 0.005 ? x.cijena : null;
+    return x && i.cijena.trim() && Math.abs(parseBroj(i.cijena) - cijenaStavke(x)) > 0.005 ? cijenaStavke(x) : null;
   };
 
   const izmijeni = (uid: string, p: Partial<StavkaUnos>) =>
@@ -146,7 +152,7 @@ export function NoviServis() {
   // ── Iznosi ──
   const { rad, dio } = stavke.reduce(
     (a, i) => {
-      const iznos = parseBroj(i.kol) * parseBroj(i.cijena);
+      const iznos = parseBroj(i.cijena); // količina ne množi cijenu
       if (i.vrsta === "dio") a.dio += iznos;
       else a.rad += iznos;
       return a;
@@ -255,6 +261,7 @@ export function NoviServis() {
         napravi_fakturu: saFakturom,
         danas: isoDatum(),
         firma: JSON.stringify((await ucitajPostavke()).firma),
+        napomena: saFakturom ? napomena.trim() || null : null,
       });
       osvjezi();
       if (r.faktura_id) {
@@ -327,8 +334,8 @@ export function NoviServis() {
       <section className={s.korak}>
         <Korak broj={2} naslov="Šta je urađeno" />
         <span className={s.uputa}>
-          Kliknite šta ste uradili ili potražite po nazivu. Cijena se upiše iz cjenovnika — ako je promijenite,
-          nova cijena važi samo za ovaj servis.
+          Kliknite šta ste uradili ili potražite po nazivu. Cijena je za cijelu stavku — kad promijenite
+          količinu, upišite i cijenu (ne množi se). Nova stavka koju upišete ostaje u cjenovniku za sljedeći put.
         </span>
         <div className={s.pilule}>
           {brzePilule.map((x) => (
@@ -435,10 +442,10 @@ export function NoviServis() {
                     onChange={(e) => izmijeni(i.uid, { cijena: e.target.value })}
                     id={`cijena-${i.uid}`}
                     aria-label="Cijena"
+                    title="Cijena za cijelu stavku (ne množi se količinom)"
                   />
                   <span className={s.stavkaSufiks}>KM</span>
                 </span>
-                <span className={s.stavkaIznos}>{fmtKM(parseBroj(i.kol) * parseBroj(i.cijena))}</span>
                 <button
                   className={s.ukloni}
                   title="Ukloni"
@@ -504,6 +511,23 @@ export function NoviServis() {
             </span>
             <span className={s.djelimicnoOd}>od {fmtKM(ukupno)} KM</span>
           </div>
+        )}
+        {saFakturom && (
+          <label style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 14 }}>
+            <span style={{ fontSize: 14, fontWeight: 500 }}>
+              Napomena na fakturi <span style={{ color: "var(--labela)", fontWeight: 400 }}>(nije obavezno)</span>
+            </span>
+            <textarea
+              className="polje"
+              rows={2}
+              maxLength={300}
+              value={napomena}
+              onChange={(e) => setNapomena(e.target.value)}
+              placeholder="npr. Garancija na rad 6 mjeseci ili 10.000 km"
+              aria-label="Napomena na fakturi"
+              style={{ resize: "vertical", padding: "10px 12px", height: "auto", lineHeight: 1.4 }}
+            />
+          </label>
         )}
         {ostajeDug && vozilo && (
           <div className={s.dug}>

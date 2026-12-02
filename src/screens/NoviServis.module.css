@@ -146,7 +146,7 @@
 }
 .stavka {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px 130px 100px 36px;
+  grid-template-columns: minmax(0, 1fr) 120px 150px 36px;
   gap: 12px;
   align-items: center;
   min-height: 54px;

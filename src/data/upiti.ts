@@ -11,7 +11,7 @@ const SERVIS_CTE = `
 WITH sv AS (
   SELECT s.id, s.vozilo_id, s.datum, s.km, s.opis, s.nacin_placanja,
          s.klijent_id AS vlasnik_id,
-         COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
+         COALESCE((SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
          COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS uplaceno,
          f.id AS f_id, f.broj AS f_broj, f.godina AS f_godina, f.status AS f_status, f.datum AS f_datum,
          f.kupac_ime AS f_kupac
@@ -398,8 +398,17 @@ export type FakturaDetalj = {
   /** Poslije storna: kad je i koliko novca vraćeno kupcu. */
   povrat_datum: string | null;
   povrat_iznos: number | null;
-  stavke: { opis: string; kolicina: number; jm: string; cijena: number }[];
+  /** Napomena ispod iznosa (npr. garancija). */
+  napomena: string | null;
+  /** iznos = cijena cijele stavke (od v0.4 količina ne množi; stare stavke = količina × cijena). */
+  stavke: { opis: string; kolicina: number; jm: string; cijena: number; iznos: number }[];
 };
+
+/** Napomena na fakturi (prazno = bez napomene). */
+export async function sacuvajNapomenuFakture(id: number, napomena: string) {
+  const d = await db();
+  await d.execute("UPDATE faktura SET napomena = NULLIF(TRIM($1), '') WHERE id = $2", [napomena, id]);
+}
 
 export async function fakturaDetalj(id: number): Promise<FakturaDetalj | null> {
   const d = await db();
@@ -408,10 +417,10 @@ export async function fakturaDetalj(id: number): Promise<FakturaDetalj | null> {
             s.km, s.datum AS datum_servisa, f.firma, v.id AS vozilo_id,
             COALESCE(f.registracija, v.registracija) AS registracija, COALESCE(f.model, v.model) AS model,
             COALESCE(f.kupac_ime, k.ime) AS ime, COALESCE(f.kupac_adresa, k.adresa) AS adresa,
-            COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
+            COALESCE((SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
             COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS uplaceno,
             (f.broj = (SELECT MAX(broj) FROM faktura WHERE godina = f.godina)) AS zadnja,
-            f.povrat_datum, f.povrat_iznos
+            f.povrat_datum, f.povrat_iznos, f.napomena
      FROM faktura f
      JOIN servis s ON s.id = f.servis_id
      JOIN vozilo v ON v.id = s.vozilo_id
@@ -421,7 +430,7 @@ export async function fakturaDetalj(id: number): Promise<FakturaDetalj | null> {
   );
   if (!f) return null;
   const stavke = await d.select<FakturaDetalj["stavke"]>(
-    "SELECT opis, kolicina, jm, cijena FROM servis_stavka WHERE servis_id = $1 ORDER BY id",
+    "SELECT opis, kolicina, jm, cijena, iznos FROM servis_stavka WHERE servis_id = $1 ORDER BY id",
     [f.servis_id],
   );
   // Neplaćena sa barem jednom uplatom se prikazuje kao djelimično plaćena.
@@ -455,7 +464,7 @@ const UPISI_SQL = `
          s.klijent_id AS vlasnik_id,
          (SELECT ime FROM klijent WHERE id = s.klijent_id) AS vlasnik,
          (SELECT GROUP_CONCAT(opis, ' · ') FROM servis_stavka WHERE servis_id = s.id AND vrsta = 'dio') AS dijelovi,
-         COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
+         COALESCE((SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
          f.id AS faktura_id, f.broj AS f_broj, f.godina AS f_godina, f.status AS f_status
   FROM servis s
   JOIN vozilo v ON v.id = s.vozilo_id
@@ -788,8 +797,8 @@ export async function prometPoMjesecima(): Promise<MjesecPrometa[]> {
     ${SERVIS_CTE},
     st AS (
       SELECT servis_id,
-             SUM(CASE WHEN vrsta = 'rad' THEN kolicina * cijena ELSE 0 END) AS rad,
-             SUM(CASE WHEN vrsta = 'dio' THEN kolicina * cijena ELSE 0 END) AS dijelovi
+             SUM(CASE WHEN vrsta = 'rad' THEN iznos ELSE 0 END) AS rad,
+             SUM(CASE WHEN vrsta = 'dio' THEN iznos ELSE 0 END) AS dijelovi
       FROM servis_stavka GROUP BY servis_id
     )
     SELECT substr(sv.datum, 1, 7) AS mjesec,
@@ -914,7 +923,7 @@ export type RucnaStavka = {
 export async function rucneStavke(): Promise<RucnaStavka[]> {
   const d = await db();
   return d.select<RucnaStavka[]>(`
-    SELECT ss.opis, COUNT(*) AS n, ROUND(SUM(ss.kolicina * ss.cijena), 2) AS iznos,
+    SELECT ss.opis, COUNT(*) AS n, ROUND(SUM(ss.iznos), 2) AS iznos,
            SUM(ss.vrsta = 'rad') AS kao_rad, SUM(ss.vrsta = 'dio') AS kao_dio,
            GROUP_CONCAT(DISTINCT ss.jm) AS jm, MAX(s.datum) AS zadnji
     FROM servis_stavka ss JOIN servis s ON s.id = ss.servis_id AND s.obrisan_at IS NULL

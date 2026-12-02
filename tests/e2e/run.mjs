@@ -70,6 +70,7 @@ async function tauriPoziv(cmd, args) {
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1366, height: 738 }, locale: "bs-BA" });
+const sada = () => new Date();
 const greske = [];
 page.on("pageerror", (e) => greske.push("pageerror: " + e.message));
 page.on("console", (m) => m.type() === "error" && greske.push("console: " + m.text()));
@@ -134,8 +135,8 @@ const idi = async (hash) => {
 
 /** Lokalni ISO datum (kao isoDatum u aplikaciji), npr. za 3 mjeseca ili za 45 dana od danas. */
 const isoLokalno = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const zaMjeseci = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() + n); return isoLokalno(d); };
-const zaDana = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return isoLokalno(d); };
+const zaMjeseci = (n) => { const d = sada(); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() + n); return isoLokalno(d); };
+const zaDana = (n) => { const d = sada(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return isoLokalno(d); };
 const fmtDat = (iso) => iso.split("-").reverse().join(".");
 const MJESECI_TEST = ["Januar", "Februar", "Mart", "April", "Maj", "Juni", "Juli", "August", "Septembar", "Oktobar", "Novembar", "Decembar"];
 
@@ -144,7 +145,9 @@ await idi("/");
 
 await korak("Pregled: kartice sa brojevima iz primjer-podataka", async () => {
   await ocekuj(page.getByRole("heading", { name: "Pregled" }), "naslov Pregled");
-  await ocekuj(glavni().getByText("2.260,00"), "promet 2.260,00");
+  // primjer-podaci su iz novembra 2026: promet tog mjeseca se vidi samo kad je test pokrenut u novembru
+  if (isoLokalno(sada()).startsWith("2026-11")) await ocekuj(glavni().getByText("2.260,00"), "promet 2.260,00");
+  else await ocekuj(glavni().getByRole("button", { name: /Promet ovaj mjesec/ }), "kartica prometa");
   await ocekuj(glavni().getByText("duguju ukupno 726,00 KM"), "dug 726,00");
   await ocekuj(tekst("Danas treba nazvati"), "rečenica koga treba nazvati");
   await snimi("01-pregled");
@@ -181,11 +184,14 @@ await korak("Novi servis: pilule, km, djelimično plaćanje, napomena o dugu", a
   await dugme("+ Zamjena ulja").click();
   await dugme("+ Ulje 5W-30").click();
   await dugme("+ Filter ulja").click();
-  await dugme("+ Filter ulja").click(); // drugi klik = količina 2
+  await dugme("+ Filter ulja").click(); // drugi klik = količina 2, cijena se NE množi
+  const cijenaFiltera = glavni().getByLabel("Cijena").nth(2);
+  if ((await cijenaFiltera.inputValue()) !== "18,00") throw new Error("cijena se pomnožila: " + (await cijenaFiltera.inputValue()));
+  await cijenaFiltera.fill("36"); // 2 filtera — cijenu upiše sam
   await page.getByPlaceholder("Kilometraža").fill("190.500");
   await dugme("Djelimično").click();
   await page.getByPlaceholder("0,00").fill("50");
-  // 25 + 4,5 × 14 + 2 × 18 = 124,00
+  // 25 + 63 (4,5 l ulja iz cjenovnika) + 36 = 124,00
   await ocekuj(tekst("od 124,00 KM"), "ukupno 124,00");
   await ocekuj(tekst("Emir Hodžić · 74,00 KM"), "dug 74,00");
   const rokUlja = await glavni().getByLabel("Datum podsjetnika Ulje + filteri").inputValue();
@@ -413,9 +419,9 @@ await korak("Po mjesecima: tabela, ukupno za godinu, klik na mjesec filtrira ser
   await ocekuj(page.getByRole("tab", { name: "Po mjesecima", selected: true }), "tab Po mjesecima");
   await ocekuj(tekst("Ukupno 2026."), "red Ukupno");
   await snimi("13-po-mjesecima");
-  // novembar 2026 u tabeli = promet sa Pregleda
+  // novembar 2026 u tabeli = servisi iz novembra u bazi
   const pregled = await pozoviMost("plugin:sql|select", { db: "sqlite:knjiga.db", values: [],
-    query: "SELECT COUNT(*) AS n FROM servis WHERE substr(datum,1,7) = strftime('%Y-%m','now','localtime') AND obrisan_at IS NULL" });
+    query: "SELECT COUNT(*) AS n FROM servis WHERE substr(datum,1,7) = '2026-11' AND obrisan_at IS NULL" });
   const red = glavni().getByRole("button", { name: /^Novembar/ });
   await red.click();
   await ocekuj(tekst("Prikazani su servisi za novembar 2026."), "filter mjeseca");
@@ -453,7 +459,7 @@ await korak("Termini: Novi termin (vozilo, datum, vrijeme, opis), pa Pomjeri i O
   await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
   await glavni().getByRole("button", { name: /VW Caddy/ }).first().click(); // izbor u formi (iznad liste termina)
   await ocekuj(tekst("Emir Hodžić · 061 234 567"), "izabrano vozilo");
-  const za5 = new Date(); za5.setDate(za5.getDate() + 5);
+  const za5 = sada(); za5.setDate(za5.getDate() + 5);
   const iso = za5.toISOString().slice(0, 10);
   await glavni().getByLabel("Datum").fill(iso);
   await glavni().getByLabel("Vrijeme").fill("09:30");
@@ -480,7 +486,7 @@ await korak("Pregled: Nazvao sam → Dolazi → datum → termin zakazan", async
   const red = glavni().locator("div", { hasText: "Jasmin Čolić" }).filter({ has: page.getByRole("button", { name: "Nazvao sam" }) }).last();
   await red.getByRole("button", { name: "Nazvao sam" }).click();
   await red.getByRole("button", { name: "Dolazi", exact: true }).click();
-  const za2 = new Date(); za2.setDate(za2.getDate() + 2);
+  const za2 = sada(); za2.setDate(za2.getDate() + 2);
   await page.getByLabel("Datum dolaska").fill(za2.toISOString().slice(0, 10));
   await page.getByLabel("Vrijeme dolaska").fill("08:00");
   await dugme("Zakaži termin").click();
@@ -614,7 +620,7 @@ await korak("Nepostojeći ekran vodi na Pregled; termin se ne pomjera u prošlos
   await idi("/termini");
   const red = glavni().locator("div", { hasText: "Veliki servis" }).filter({ has: page.getByRole("button", { name: "Pomjeri" }) }).last();
   await red.getByRole("button", { name: "Pomjeri" }).click();
-  const juce = new Date(); juce.setDate(juce.getDate() - 1);
+  const juce = sada(); juce.setDate(juce.getDate() - 1);
   await glavni().locator('input[type="date"]').last().fill(juce.toISOString().slice(0, 10));
   await glavni().getByRole("button", { name: "Sačuvaj", exact: true }).click();
   await toast("Taj datum je prošao");
@@ -713,7 +719,7 @@ await korak("Novi servis: datum podsjetnika po izboru + vlastiti podsjetnik", as
   await dugme("Sačuvaj servis").click();
   await toast("Odaberite datum za podsjetnik „Zamjena kočionih diskova“");
   const redVlastiti = glavni().locator("div", { has: page.getByLabel("Zbog čega je podsjetnik") }).last();
-  await redVlastiti.locator('input[type="date"]').fill(isoLokalno(new Date()));
+  await redVlastiti.locator('input[type="date"]').fill(isoLokalno(sada()));
   await dugme("Sačuvaj servis").click();
   await toast("mora biti poslije datuma servisa");
   await redVlastiti.getByRole("button", { name: "1 mj", exact: true }).click();
@@ -765,14 +771,14 @@ await korak("Termini: podsjetnik iz servisa je u Terminima, raspored po mjesecim
   if (await glavni().locator("[data-podsjetnik]", { hasText: "Zamjena kočionih diskova" }).count()) throw new Error("podsjetnik ostao pored termina");
   await dugme(`Prikaži cijelu ${mjesec.slice(0, 4)}.`).click();
   // izbor godine: sljedeća godina ima svih 12 mjeseci, i novembar i decembar
-  const sljedeca = String(new Date().getFullYear() + 1);
+  const sljedeca = String(sada().getFullYear() + 1);
   await godine.getByRole("button", { name: sljedeca, exact: true }).click();
   for (const m of ["Januar", "Novembar", "Decembar"])
     await ocekuj(page.getByRole("button", { name: new RegExp(`^${m} ${sljedeca}:`) }), `${m} ${sljedeca}`);
   const kartice = page.getByLabel("Popunjenost po mjesecima").getByRole("button");
   if ((await kartice.count()) !== 12) throw new Error("mjeseci u godini: " + (await kartice.count()));
   await snimi("24-termini-sljedeca-godina");
-  await godine.getByRole("button", { name: String(new Date().getFullYear()), exact: true }).click();
+  await godine.getByRole("button", { name: String(sada().getFullYear()), exact: true }).click();
 });
 
 // ── QA nalazi (izvještaj 29.11.2026) ──
@@ -1171,7 +1177,7 @@ await korak("Obavijesti: „Treba nazvati sada“ = broj na zvonu; Obriši sve�
 });
 
 await korak("Za knjigovođu: Excel (3 lista, sve fakture) i PDF/štampa (A4 strane)", async () => {
-  const g = new Date().getFullYear();
+  const g = sada().getFullYear();
   const [{ n: nF }] = await sql("SELECT COUNT(*) AS n FROM faktura WHERE godina = ?", [g]);
   const [{ n: nU }] = await sql("SELECT COUNT(*) AS n FROM uplata u JOIN servis s ON s.id = u.servis_id AND s.obrisan_at IS NULL WHERE substr(u.datum, 1, 4) = ?", [String(g)]);
   await idiSvjeze("/servisi?tab=mjeseci");
@@ -1206,7 +1212,7 @@ await korak("Za knjigovođu: Excel (3 lista, sve fakture) i PDF/štampa (A4 stra
 });
 
 await korak("Ručna stavka kao dio (kom) → Po mjesecima „Dijelovi“; Stavke → Upisane ručno → prebaci u rad", async () => {
-  const mjesec = MJESECI_TEST[new Date().getMonth()];
+  const mjesec = MJESECI_TEST[sada().getMonth()];
   const red = async () => {
     await idiSvjeze("/servisi?tab=mjeseci");
     const t = (await glavni().getByRole("button", { name: new RegExp("^" + mjesec) }).first().innerText()).split("\n");
@@ -1243,7 +1249,7 @@ await korak("Ručna stavka kao dio (kom) → Po mjesecima „Dijelovi“; Stavke
 });
 
 await korak("Greška pri upisu: obriši zadnju fakturu i servis → novi servis dobije isti broj; povrat novca poslije storna", async () => {
-  const g = new Date().getFullYear();
+  const g = sada().getFullYear();
   await idi("/novi-servis");
   await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
   await glavni().getByRole("button", { name: /VW Caddy/ }).click();
@@ -1275,6 +1281,41 @@ await korak("Greška pri upisu: obriši zadnju fakturu i servis → novi servis 
   await ocekuj(tekst("Vraćeno kupcu"), "povrat upisan");
   const [f] = await sql("SELECT povrat_iznos FROM faktura WHERE broj = 113 AND godina = ?", [g]);
   if (f.povrat_iznos !== 124) throw new Error("povrat: " + f.povrat_iznos);
+});
+
+await korak("Nova stavka ostaje u cjenovniku; 4 kom za 120 KM = 120 KM (ne množi); napomena (garancija) na fakturi", async () => {
+  await idi("/novi-servis");
+  await page.getByPlaceholder("Upišite registraciju, marku ili ime vlasnika").fill("caddy");
+  await glavni().getByRole("button", { name: /VW Caddy/ }).click();
+  const sif = page.getByPlaceholder("Nešto drugo? Kucajte naziv ili šifru");
+  await sif.fill("zamjena pakni naprijed");
+  await sif.press("Enter");
+  await glavni().getByLabel("Jedinica za Zamjena pakni naprijed").selectOption("kom");
+  await glavni().getByLabel("Količina").last().fill("4");
+  await glavni().getByLabel("Cijena").last().fill("120");
+  await ocekuj(tekst("120,00 KM").first(), "ukupno 120");
+  if (await tekst("480,00").count()) throw new Error("cijena se pomnožila količinom");
+  await glavni().getByLabel("Napomena na fakturi").fill("Garancija na pakne 6 mjeseci");
+  await dugme("Sačuvaj servis").click();
+  await toast("Upisano u knjigu");
+  const a4 = page.locator(".faktura-a4");
+  await ocekuj(a4.getByText("Garancija na pakne 6 mjeseci"), "napomena na fakturi");
+  await ocekuj(a4.getByText("NAPOMENA"), "naslov napomene");
+  await ocekuj(a4.getByText("120,00 KM"), "ukupno na fakturi 120");
+  await snimi("33-faktura-napomena");
+  // napomena se može promijeniti i poslije
+  await glavni().getByLabel("Napomena na fakturi").fill("Garancija na pakne 12 mjeseci");
+  await dugme("Sačuvaj napomenu").click();
+  await toast("Napomena je upisana");
+  await ocekuj(a4.getByText("Garancija na pakne 12 mjeseci"), "izmijenjena napomena");
+  // sljedeći put je ponuđena iz cjenovnika, sa cijenom 120
+  await idi("/novi-servis");
+  await sif.fill("pakni napr");
+  await ocekuj(page.locator("button", { hasText: "Zamjena pakni naprijed" }).first(), "ponuđena iz cjenovnika");
+  await sif.press("Enter");
+  if ((await glavni().getByLabel("Cijena").last().inputValue()) !== "120,00") throw new Error("cijena iz cjenovnika");
+  const st = await sql("SELECT vrsta, jm, cijena FROM stavka WHERE naziv = 'Zamjena pakni naprijed' AND obrisan_at IS NULL");
+  if (st.length !== 1 || st[0].vrsta !== "dio" || st[0].jm !== "kom" || st[0].cijena !== 120) throw new Error(JSON.stringify(st));
 });
 
 // ── Historija (fakture i servisi kroz godine, prodana i obrisana vozila) ──

@@ -41,7 +41,7 @@ async fn dug(
            SELECT CASE
              WHEN f.status IN ('neplacena', 'djelimicno')
                OR (f.id IS NULL AND s.nacin_placanja IN ('kasnije', 'djelimicno'))
-             THEN COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0)
+             THEN COALESCE((SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = s.id), 0)
                 - COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0)
              ELSE 0 END AS ostatak
            FROM servis s JOIN vozilo v ON v.id = s.vozilo_id LEFT JOIN faktura f ON f.id = s.faktura_id
@@ -190,13 +190,59 @@ pub async fn dodaj_klijenta_u(pool: &Pool<Sqlite>, k: NoviKlijent) -> Rezultat<D
 
 // ───────────── Novi servis ─────────────
 
+/// Ručno upisana stavka ulazi u cjenovnik (ako tog naziva još nema), da je sljedeći put ponudi.
+/// Šifra: rad 001–099, dio od 101; kad se rad popuni, ide iza najveće šifre.
+async fn upisi_u_cjenovnik(tx: &mut sqlx::Transaction<'_, Sqlite>, x: &StavkaServisa) -> Rezultat<()> {
+    let naziv = x.opis.trim();
+    if naziv.is_empty() {
+        return Ok(());
+    }
+    let postoji: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM stavka WHERE obrisan_at IS NULL AND LOWER(TRIM(naziv)) = LOWER(?)",
+    )
+    .bind(naziv)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(greska)?;
+    if postoji > 0 {
+        return Ok(());
+    }
+    let najveca: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(CAST(sifra AS INTEGER)), 0) FROM stavka")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(greska)?;
+    let sifra = if x.vrsta == "rad" {
+        let r: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(MAX(CAST(sifra AS INTEGER)), 0) + 1 FROM stavka WHERE CAST(sifra AS INTEGER) BETWEEN 1 AND 99",
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(greska)?;
+        if r <= 99 { r } else { najveca + 1 }
+    } else {
+        najveca.max(100) + 1
+    };
+    sqlx::query("INSERT INTO stavka (sifra, naziv, vrsta, jm, cijena) VALUES (printf('%03d', ?), ?, ?, ?, ?)")
+        .bind(sifra)
+        .bind(naziv)
+        .bind(&x.vrsta)
+        .bind(&x.jm)
+        .bind(x.cijena)
+        .execute(&mut **tx)
+        .await
+        .map_err(greska)?;
+    Ok(())
+}
+
 #[derive(Deserialize)]
 pub struct StavkaServisa {
     pub stavka_id: Option<i64>,
     pub opis: String,
     pub vrsta: String,
+    /// Samo informacija (npr. 4 kom) — ne množi cijenu.
     pub kolicina: f64,
     pub jm: String,
+    /// Cijena cijele stavke (= iznos na fakturi).
     pub cijena: f64,
 }
 
@@ -229,6 +275,9 @@ pub struct NoviServis {
     /// Podaci firme (JSON iz Postavki) koji se pamte na fakturi.
     #[serde(default)]
     pub firma: Option<String>,
+    /// Napomena ispod iznosa na fakturi (npr. „Garancija na rad 6 mjeseci“).
+    #[serde(default)]
+    pub napomena: Option<String>,
 }
 
 #[derive(Serialize, Debug)]
@@ -285,7 +334,7 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
             _ => {}
         }
     }
-    let ukupno: f64 = s.stavke.iter().map(|x| x.kolicina * x.cijena).sum();
+    let ukupno: f64 = s.stavke.iter().map(|x| x.cijena).sum();
     let ukupno = (ukupno * 100.0).round() / 100.0;
     let placeno = if s.nacin == "djelimicno" {
         s.placeno_sada.clamp(0.0, ukupno)
@@ -327,7 +376,8 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
 
     for x in &s.stavke {
         sqlx::query(
-            "INSERT INTO servis_stavka (servis_id, stavka_id, opis, vrsta, kolicina, jm, cijena) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO servis_stavka (servis_id, stavka_id, opis, vrsta, kolicina, jm, cijena, iznos)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(servis_id)
         .bind(x.stavka_id)
@@ -336,9 +386,13 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
         .bind(x.kolicina)
         .bind(&x.jm)
         .bind(x.cijena)
+        .bind(x.cijena)
         .execute(&mut *tx)
         .await
         .map_err(greska)?;
+        if x.stavka_id.is_none() {
+            upisi_u_cjenovnik(&mut tx, x).await?;
+        }
     }
 
     if placeno > 0.0 {
@@ -431,8 +485,8 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
         };
         let fid = sqlx::query(
             "INSERT INTO faktura (broj, godina, servis_id, datum, status, nacin_placanja,
-                                  kupac_ime, kupac_adresa, registracija, model, firma)
-             SELECT ?, ?, ?, ?, ?, ?, k.ime, k.adresa, v.registracija, v.model, ?
+                                  kupac_ime, kupac_adresa, registracija, model, firma, napomena)
+             SELECT ?, ?, ?, ?, ?, ?, k.ime, k.adresa, v.registracija, v.model, ?, NULLIF(TRIM(?), '')
              FROM vozilo v JOIN klijent k ON k.id = v.klijent_id WHERE v.id = ?",
         )
         .bind(broj)
@@ -442,6 +496,7 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
         .bind(status)
         .bind(nacin)
         .bind(&s.firma)
+        .bind(&s.napomena)
         .bind(s.vozilo_id)
         .execute(&mut *tx)
         .await
@@ -489,7 +544,7 @@ pub async fn oznaci_placenu_u(pool: &Pool<Sqlite>, faktura_id: i64, datum: &str)
     }
     let ostatak: f64 = sqlx::query_scalar(
         "SELECT ROUND(
-            COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = ?1), 0)
+            COALESCE((SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = ?1), 0)
           - COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = ?1), 0), 2)",
     )
     .bind(servis_id)
@@ -770,7 +825,7 @@ pub async fn upisi_uplate_u(
     let mut rez = Vec::new();
     for u in uplate {
         let (iznos, uplaceno, faktura_id, status): (f64, f64, Option<i64>, Option<String>) = sqlx::query_as(
-            "SELECT CAST(COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS REAL),
+            "SELECT CAST(COALESCE((SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = s.id), 0) AS REAL),
                     CAST(COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS REAL),
                     f.id, f.status
              FROM servis s LEFT JOIN faktura f ON f.id = s.faktura_id
@@ -953,6 +1008,7 @@ mod testovi {
         sqlx::raw_sql(crate::SHEMA_V6).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V7).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V8).execute(&pool).await.unwrap();
+        sqlx::raw_sql(crate::SHEMA_V9).execute(&pool).await.unwrap();
         pool
     }
 
@@ -999,7 +1055,7 @@ mod testovi {
                     vrsta: "dio".into(),
                     kolicina: 4.5,
                     jm: "l".into(),
-                    cijena: 14.0,
+                    cijena: 63.0, // cijena cijele stavke (4,5 l)
                 },
             ],
             podsjetnici: vec![PodsjetnikUlaz {
@@ -1011,6 +1067,7 @@ mod testovi {
             napravi_fakturu: faktura,
             danas: "2026-11-26".into(),
             firma: None,
+            napomena: None,
         }
     }
 
@@ -1420,6 +1477,85 @@ mod testovi {
         // poslije brisanja vlasnika ista tablica se može ponovo upisati (vozilo prodano)
         obrisi_klijenta_u(&pool, 1).await.unwrap();
         assert!(dodaj_klijenta_u(&pool, novi("A12-B-345")).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn kolicina_ne_mnozi_cijenu_rucna_stavka_ide_u_cjenovnik_napomena() {
+        let pool = baza().await;
+        let vid = klijent_sa_vozilom(&pool).await;
+        let mut s = servis(vid, "gotovina", 0.0, true);
+        s.stavke = vec![StavkaServisa {
+            stavka_id: None,
+            opis: "Pakne prednje".into(),
+            vrsta: "dio".into(),
+            kolicina: 4.0,
+            jm: "kom".into(),
+            cijena: 100.0,
+        }];
+        s.napomena = Some("  Garancija 6 mjeseci ".into());
+        let r = sacuvaj_servis_u(&pool, s).await.unwrap();
+        let (iznos, napomena): (f64, Option<String>) = sqlx::query_as(
+            "SELECT (SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = f.servis_id), napomena FROM faktura f WHERE id = ?",
+        )
+        .bind(r.faktura_id.unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(iznos, 100.0, "4 kom za 100 KM je 100 KM, ne 400");
+        assert_eq!(napomena.as_deref(), Some("Garancija 6 mjeseci"));
+        // u cjenovniku je (jednom, i kad se upiše ponovo drugim slovima)
+        let mut s2 = servis(vid, "gotovina", 0.0, false);
+        s2.stavke[1].opis = "pakne PREDNJE".into();
+        sacuvaj_servis_u(&pool, s2).await.unwrap();
+        let st: Vec<(String, String, String, String, f64)> =
+            sqlx::query_as("SELECT sifra, naziv, vrsta, jm, cijena FROM stavka WHERE LOWER(naziv) LIKE 'pakne%'")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(st, vec![("101".into(), "Pakne prednje".into(), "dio".into(), "kom".into(), 100.0)]);
+        // rad dobije šifru iz 001–099
+        let rad: String = sqlx::query_scalar("SELECT sifra FROM stavka WHERE naziv = 'Zamjena ulja'").fetch_one(&pool).await.unwrap();
+        assert_eq!(rad, "001");
+    }
+
+    #[tokio::test]
+    async fn migracija_9_cuva_stare_iznose_i_puni_cjenovnik() {
+        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        for sh in [crate::SHEMA_V1, crate::SHEMA_V2, crate::SHEMA_V3, crate::SHEMA_V4, crate::SHEMA_V5, crate::SHEMA_V6, crate::SHEMA_V7, crate::SHEMA_V8] {
+            sqlx::raw_sql(sh).execute(&pool).await.unwrap();
+        }
+        sqlx::raw_sql(
+            "INSERT INTO klijent (id, ime) VALUES (1, 'A');
+             INSERT INTO vozilo (id, klijent_id, registracija, model) VALUES (1, 1, 'X', 'Golf');
+             INSERT INTO servis (id, vozilo_id, datum, opis, nacin_placanja) VALUES (1, 1, '2026-01-01', 'x', 'gotovina');
+             INSERT INTO servis_stavka (servis_id, stavka_id, opis, vrsta, kolicina, jm, cijena) VALUES
+               (1, 1, 'Zamjena ulja', 'rad', 1, 'usl.', 25),
+               (1, NULL, 'Ulje 5W-30 staro', 'dio', 4.5, 'l', 14),
+               (1, NULL, 'Pranje motora', 'rad', 1, 'usl.', 10),
+               (1, NULL, 'pranje motora', 'rad', 1, 'usl.', 15),
+               (1, NULL, 'Zamjena motornog ulja i filtera', 'rad', 1, 'usl.', 30);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let prije: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stavka").fetch_one(&pool).await.unwrap();
+        sqlx::raw_sql(crate::SHEMA_V9).execute(&pool).await.unwrap();
+        let ukupno: f64 = sqlx::query_scalar("SELECT SUM(iznos) FROM servis_stavka").fetch_one(&pool).await.unwrap();
+        assert_eq!(ukupno, 25.0 + 63.0 + 10.0 + 15.0 + 30.0, "stari iznosi ostaju");
+        let nove: Vec<(String, String, f64)> =
+            sqlx::query_as("SELECT sifra, naziv, cijena FROM stavka ORDER BY id").fetch_all(&pool).await.unwrap();
+        let nove = &nove[prije as usize..];
+        assert_eq!(nove.len(), 2, "{nove:?}"); // pranje motora jednom, a naziv iz cjenovnika se ne duplira
+        let sifre: std::collections::HashSet<_> =
+            sqlx::query_scalar::<_, String>("SELECT sifra FROM stavka").fetch_all(&pool).await.unwrap().into_iter().collect();
+        assert_eq!(sifre.len() as i64, prije + 2, "šifre su jedinstvene");
+        // vraćena starija kopija (bez iznosa) dobije iznos = količina × cijena
+        sqlx::query("INSERT INTO servis_stavka (servis_id, opis, vrsta, kolicina, jm, cijena) VALUES (1, 'Filter', 'dio', 2, 'kom', 9)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let iz: f64 = sqlx::query_scalar("SELECT iznos FROM servis_stavka WHERE opis = 'Filter'").fetch_one(&pool).await.unwrap();
+        assert_eq!(iz, 18.0);
     }
 
     #[tokio::test]

@@ -20,6 +20,7 @@ export type NoviServis = {
   opis: string;
   nacin: NacinPlacanja;
   placeno_sada: number;
+  /** cijena = cijena cijele stavke (količina je samo informacija, ne množi). */
   stavke: { stavka_id: number | null; opis: string; vrsta: "rad" | "dio"; kolicina: number; jm: string; cijena: number }[];
   podsjetnici: { razlog: string; rok_datum: string | null; rok_km: number | null }[];
   razlozi: string[];
@@ -28,6 +29,8 @@ export type NoviServis = {
   danas: string;
   /** Podaci firme (JSON) koji se pamte na fakturi. */
   firma: string | null;
+  /** Napomena ispod iznosa na fakturi. */
+  napomena?: string | null;
 };
 
 export const sacuvajServis = (s: NoviServis) =>

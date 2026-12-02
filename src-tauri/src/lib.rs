@@ -202,6 +202,36 @@ ALTER TABLE faktura ADD COLUMN povrat_datum TEXT;
 ALTER TABLE faktura ADD COLUMN povrat_iznos REAL;
 "#;
 
+/// Stavka servisa ima svoj iznos: od verzije 0.4 upisana cijena je cijena cijele stavke (količina
+/// je samo informacija i ne množi cijenu). Stare stavke dobiju iznos = količina × cijena, pa se
+/// stare fakture ne mijenjaju. Upis bez iznosa (vraćena starija kopija) ga dobije isto tako.
+/// Faktura dobija napomenu (npr. garancija). Ručno upisane stavke iz starih servisa ulaze u cjenovnik.
+pub const SHEMA_V9: &str = r#"
+ALTER TABLE servis_stavka ADD COLUMN iznos REAL;
+UPDATE servis_stavka SET iznos = kolicina * cijena;
+CREATE TRIGGER servis_stavka_iznos AFTER INSERT ON servis_stavka WHEN NEW.iznos IS NULL
+BEGIN
+    UPDATE servis_stavka SET iznos = NEW.kolicina * NEW.cijena WHERE id = NEW.id;
+END;
+ALTER TABLE faktura ADD COLUMN napomena TEXT;
+
+WITH zadnje AS (
+    SELECT ss.opis, ss.vrsta, ss.jm, ss.cijena,
+           ROW_NUMBER() OVER (PARTITION BY LOWER(TRIM(ss.opis)) ORDER BY ss.id DESC) AS rn
+    FROM servis_stavka ss JOIN servis s ON s.id = ss.servis_id AND s.obrisan_at IS NULL
+    WHERE ss.stavka_id IS NULL AND TRIM(ss.opis) <> ''
+),
+nove AS (
+    SELECT z.*, ROW_NUMBER() OVER (ORDER BY z.opis) AS n FROM zadnje z
+    WHERE z.rn = 1 AND NOT EXISTS
+        (SELECT 1 FROM stavka st WHERE st.obrisan_at IS NULL AND LOWER(TRIM(st.naziv)) = LOWER(TRIM(z.opis)))
+)
+INSERT INTO stavka (sifra, naziv, vrsta, jm, cijena)
+SELECT printf('%03d', (SELECT MAX(COALESCE(MAX(CAST(sifra AS INTEGER)), 0), 100) FROM stavka) + n),
+       TRIM(opis), vrsta, jm, cijena
+FROM nove;
+"#;
+
 /// Servisi bez zapamćenog vlasnika (vraćena kopija iz starije verzije, primjer-podaci) dobiju
 /// sadašnjeg vlasnika vozila.
 pub const POPUNI_VLASNIKA_SERVISA: &str =
@@ -261,6 +291,12 @@ pub fn run() {
             version: 8,
             description: "faktura_povrat_novca",
             sql: SHEMA_V8,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 9,
+            description: "iznos_stavke_napomena_fakture",
+            sql: SHEMA_V9,
             kind: MigrationKind::Up,
         },
     ];

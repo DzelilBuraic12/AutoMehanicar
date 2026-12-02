@@ -65,6 +65,11 @@ src-tauri/examples/most.rs   most za automatski test (tests/e2e)
 ## Poslovna pravila (ukratko)
 
 - Nema PDV-a; iznos = zbir stavki. Formati: `1.234,56 KM`, `188.950 km`, `DD.MM.YYYY`.
+- Cijena stavke je cijena CIJELE stavke: količina je samo informacija i ne množi cijenu (od 0.4.0;
+  stare stavke imaju `iznos = količina × cijena`, pa se stare fakture ne mijenjaju). Sume se uvijek
+  računaju iz `servis_stavka.iznos`. Iz cjenovnika se ponudi cijena × zadana količina.
+- Ručno upisana stavka na Novom servisu ulazi u cjenovnik (ako tog naziva nema), da se ponudi sljedeći put.
+- Faktura može imati napomenu (npr. garancija), upisuje se na Novom servisu ili poslije na fakturi.
 - Izdana faktura se stornira; samo ZADNJA izdana faktura u godini se može obrisati (greška pri upisu, prije
   nego što je data kupcu) — briše se sa servisom, a sljedeća faktura dobije isti broj, pa nema rupe.
   Poslije storna plaćene fakture upisuje se povrat novca kupcu (ide u izvještaj kao negativna uplata). Brojevi redom, od 001 svake godine; faktura se uvijek

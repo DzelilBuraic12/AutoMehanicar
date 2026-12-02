@@ -7,7 +7,7 @@ import { Tablica } from "../components/Tablica";
 import { obrisiZadnjuFakturu, oznaciPlacenu, stornirajFakturu } from "../data/komande";
 import { usePostavke, type Firma } from "../data/postavke";
 import { sacuvajPdf, stampajStranicu } from "../data/sistem";
-import { fakturaDetalj, NACIN_NA_FAKTURI, STATUS_FAKTURE, upisiPovrat } from "../data/upiti";
+import { fakturaDetalj, NACIN_NA_FAKTURI, sacuvajNapomenuFakture, STATUS_FAKTURE, upisiPovrat, type FakturaDetalj } from "../data/upiti";
 import { osvjezi, useUpit } from "../data/useUpit";
 import { fmtBrojFakture, fmtDatum, fmtKM, isoDatum } from "../lib/format";
 
@@ -168,6 +168,8 @@ export function Faktura() {
             )}
           </div>
 
+          {f.status !== "stornirana" && <NapomenaFakture key={f.id} f={f} />}
+
           <button
             onClick={() => navigate(`/vozilo/${f.vozilo_id}`)}
             style={{
@@ -305,3 +307,41 @@ const dugme = (h: number) =>
     justifyContent: "center",
     gap: 9,
   }) as const;
+
+/** Napomena ispod iznosa na fakturi (npr. garancija) — može se dopisati i poslije izdavanja. */
+function NapomenaFakture({ f }: { f: FakturaDetalj }) {
+  const toast = useToast();
+  const [tekst, setTekst] = useState(f.napomena ?? "");
+  const izmijenjeno = tekst.trim() !== (f.napomena ?? "");
+  async function sacuvaj() {
+    try {
+      await sacuvajNapomenuFakture(f.id, tekst);
+      osvjezi();
+      toast(tekst.trim() ? "Napomena je upisana na fakturu." : "Napomena je uklonjena sa fakture.");
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <span style={{ fontSize: 14, fontWeight: 500 }}>
+        Napomena na fakturi <span style={{ color: "var(--labela)", fontWeight: 400 }}>(nije obavezno)</span>
+      </span>
+      <textarea
+        className="polje"
+        rows={3}
+        maxLength={300}
+        value={tekst}
+        onChange={(e) => setTekst(e.target.value)}
+        placeholder="npr. Garancija na rad 6 mjeseci ili 10.000 km"
+        aria-label="Napomena na fakturi"
+        style={{ resize: "vertical", padding: "10px 12px", height: "auto", lineHeight: 1.4 }}
+      />
+      {izmijenjeno && (
+        <button className="dugme-sekundarno" style={{ height: 38, fontSize: 14, alignSelf: "flex-start", padding: "0 14px" }} onClick={sacuvaj}>
+          Sačuvaj napomenu
+        </button>
+      )}
+    </label>
+  );
+}

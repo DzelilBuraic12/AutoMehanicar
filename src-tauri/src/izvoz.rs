@@ -104,8 +104,8 @@ pub async fn izvjestaj_u(pool: &Pool<Sqlite>, godina: i64) -> Rezultat<Izvjestaj
     let redovi: Vec<(i64, i64, f64, f64, f64)> = sqlx::query_as(
         "WITH sv AS (
            SELECT s.id, s.datum, s.nacin_placanja, f.status,
-                  COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
-                  COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id AND vrsta = 'rad'), 0) AS rad,
+                  COALESCE((SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = s.id), 0) AS iznos,
+                  COALESCE((SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = s.id AND vrsta = 'rad'), 0) AS rad,
                   COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS uplaceno
            FROM servis s LEFT JOIN faktura f ON f.id = s.faktura_id
            WHERE s.obrisan_at IS NULL AND substr(s.datum, 1, 4) = ?
@@ -127,7 +127,7 @@ pub async fn izvjestaj_u(pool: &Pool<Sqlite>, godina: i64) -> Rezultat<Izvjestaj
     .map_err(greska)?;
     let fakturisano: Vec<(i64, f64)> = sqlx::query_as(
         "SELECT CAST(substr(f.datum, 6, 2) AS INTEGER) AS m,
-                CAST(COALESCE(SUM((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = f.servis_id)), 0) AS REAL)
+                CAST(COALESCE(SUM((SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = f.servis_id)), 0) AS REAL)
          FROM faktura f WHERE f.godina = ? AND f.status <> 'stornirana' GROUP BY m",
     )
     .bind(godina)
@@ -157,7 +157,7 @@ pub async fn izvjestaj_u(pool: &Pool<Sqlite>, godina: i64) -> Rezultat<Izvjestaj
                 COALESCE(f.kupac_ime, k.ime), COALESCE(f.kupac_adresa, k.adresa, ''),
                 COALESCE(f.registracija, v.registracija), COALESCE(f.model, v.model),
                 f.nacin_placanja, f.status,
-                CAST(COALESCE((SELECT SUM(kolicina * cijena) FROM servis_stavka WHERE servis_id = s.id), 0) AS REAL),
+                CAST(COALESCE((SELECT SUM(iznos) FROM servis_stavka WHERE servis_id = s.id), 0) AS REAL),
                 CAST(COALESCE((SELECT SUM(iznos) FROM uplata WHERE servis_id = s.id), 0) AS REAL)
          FROM faktura f
          JOIN servis s ON s.id = f.servis_id
@@ -431,7 +431,7 @@ mod testovi {
 
     async fn baza() -> Pool<Sqlite> {
         let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        for s in [crate::SHEMA_V1, crate::SHEMA_V2, crate::SHEMA_V4, crate::SHEMA_V5, crate::SHEMA_V6, crate::SHEMA_V7, crate::SHEMA_V8] {
+        for s in [crate::SHEMA_V1, crate::SHEMA_V2, crate::SHEMA_V4, crate::SHEMA_V5, crate::SHEMA_V6, crate::SHEMA_V7, crate::SHEMA_V8, crate::SHEMA_V9] {
             sqlx::raw_sql(s).execute(&pool).await.unwrap();
         }
         pool
@@ -442,9 +442,9 @@ mod testovi {
             vozilo_id: vid, datum: datum.into(), km: None, opis: "Servis".into(), nacin: nacin.into(), placeno_sada: 0.0,
             stavke: vec![
                 StavkaServisa { stavka_id: None, opis: "Rad".into(), vrsta: "rad".into(), kolicina: 1.0, jm: "usl.".into(), cijena: rad },
-                StavkaServisa { stavka_id: None, opis: "Filter".into(), vrsta: "dio".into(), kolicina: 2.0, jm: "kom".into(), cijena: dio },
+                StavkaServisa { stavka_id: None, opis: "Filter".into(), vrsta: "dio".into(), kolicina: 2.0, jm: "kom".into(), cijena: dio * 2.0 },
             ],
-            podsjetnici: vec![], razlozi: vec![], napravi_fakturu: true, danas: danas.into(), firma: None,
+            podsjetnici: vec![], razlozi: vec![], napravi_fakturu: true, danas: danas.into(), firma: None, napomena: None,
         }
     }
 

@@ -510,6 +510,7 @@ mod testovi {
         sqlx::raw_sql(crate::SHEMA_V6).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V7).execute(&pool).await.unwrap();
         sqlx::raw_sql(crate::SHEMA_V8).execute(&pool).await.unwrap();
+        sqlx::raw_sql(crate::SHEMA_V9).execute(&pool).await.unwrap();
         pool
     }
 
