@@ -310,6 +310,15 @@ pub async fn sacuvaj_servis_u(pool: &Pool<Sqlite>, s: NoviServis) -> Rezultat<Sn
         return Err("Za žiralno plaćanje potrebna je faktura.".into());
     }
     for x in &s.stavke {
+        // Rad ili dio mora biti izabran i slagati se sa jedinicom (da se materijal ne upiše kao rad).
+        let vrsta_jm = match x.jm.trim() {
+            "usl." | "h" => Some("rad"),
+            "kom" | "l" | "set" | "par" => Some("dio"),
+            _ => None,
+        };
+        if x.jm.trim().is_empty() || !["rad", "dio"].contains(&x.vrsta.as_str()) || vrsta_jm.is_some_and(|v| v != x.vrsta) {
+            return Err(format!("Za „{}“ odaberite da li je rad (usluga, sat) ili dio (kom, l, set, par).", x.opis));
+        }
         if !x.kolicina.is_finite() || x.kolicina <= 0.0 {
             return Err(format!("Količina za „{}“ mora biti veća od nule.", x.opis));
         }
@@ -1516,6 +1525,17 @@ mod testovi {
         // rad dobije šifru iz 001–099
         let rad: String = sqlx::query_scalar("SELECT sifra FROM stavka WHERE naziv = 'Zamjena ulja'").fetch_one(&pool).await.unwrap();
         assert_eq!(rad, "001");
+        // bez izbora rad/dio, ili materijal (kom) poslan kao rad → ništa se ne upisuje
+        for (vrsta, jm) in [("rad", ""), ("rad", "kom"), ("dio", "usl.")] {
+            let mut s3 = servis(vid, "gotovina", 0.0, false);
+            s3.stavke[0].opis = "Nešto novo".into();
+            s3.stavke[0].vrsta = vrsta.into();
+            s3.stavke[0].jm = jm.into();
+            let e = sacuvaj_servis_u(&pool, s3).await.unwrap_err();
+            assert!(e.contains("odaberite da li je rad"), "{e}");
+        }
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stavka WHERE naziv = 'Nešto novo'").fetch_one(&pool).await.unwrap();
+        assert_eq!(n, 0);
     }
 
     #[tokio::test]

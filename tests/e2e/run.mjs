@@ -1233,6 +1233,8 @@ await korak("Ručna stavka kao dio (kom) → Po mjesecima „Dijelovi“; Stavke
   await toast("Upisano u knjigu");
   const [st] = await sql("SELECT vrsta, jm FROM servis_stavka WHERE opis = 'Amortizer test'");
   if (st.vrsta !== "dio" || st.jm !== "kom") throw new Error("upisano kao " + JSON.stringify(st));
+  const [c] = await sql("SELECT vrsta, jm FROM stavka WHERE naziv = 'Amortizer test'");
+  if (c.vrsta !== "dio" || c.jm !== "kom") throw new Error("u cjenovniku kao " + JSON.stringify(c));
   const poslije = await red();
   if (poslije.dijelovi !== prije.dijelovi + 90 || poslije.rad !== prije.rad) throw new Error(`Po mjesecima: prije ${JSON.stringify(prije)}, poslije ${JSON.stringify(poslije)}`);
   // ispravka: ipak je rad → svuda
@@ -1246,6 +1248,8 @@ await korak("Ručna stavka kao dio (kom) → Po mjesecima „Dijelovi“; Stavke
   if (ispravljeno.dijelovi !== prije.dijelovi || ispravljeno.rad !== prije.rad + 90) throw new Error("ispravka nije prešla u Po mjesecima: " + JSON.stringify(ispravljeno));
   const [st2] = await sql("SELECT vrsta, jm FROM servis_stavka WHERE opis = 'Amortizer test'");
   if (st2.vrsta !== "rad" || st2.jm !== "kom") throw new Error("ispravka: " + JSON.stringify(st2));
+  const [c2] = await sql("SELECT vrsta, jm FROM stavka WHERE naziv = 'Amortizer test'");
+  if (c2.vrsta !== "rad" || c2.jm !== "usl.") throw new Error("ispravka u cjenovniku: " + JSON.stringify(c2));
 });
 
 await korak("Greška pri upisu: obriši zadnju fakturu i servis → novi servis dobije isti broj; povrat novca poslije storna", async () => {

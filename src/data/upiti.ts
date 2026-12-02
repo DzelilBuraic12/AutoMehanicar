@@ -939,4 +939,12 @@ export async function rucneStavke(): Promise<RucnaStavka[]> {
 export async function postaviVrstuRucneStavke(opis: string, vrsta: "rad" | "dio") {
   const d = await db();
   await d.execute("UPDATE servis_stavka SET vrsta = $1 WHERE stavka_id IS NULL AND opis = $2", [vrsta, opis]);
+  // Ista stavka u cjenovniku (ručne stavke ulaze u cjenovnik) — i jedinica mora odgovarati vrsti.
+  await d.execute(
+    `UPDATE stavka SET vrsta = $1,
+            jm = CASE WHEN $1 = 'dio' AND jm IN ('usl.', 'h') THEN 'kom'
+                      WHEN $1 = 'rad' AND jm IN ('kom', 'l', 'set', 'par') THEN 'usl.' ELSE jm END
+     WHERE obrisan_at IS NULL AND LOWER(TRIM(naziv)) = LOWER(TRIM($2))`,
+    [vrsta, opis],
+  );
 }
